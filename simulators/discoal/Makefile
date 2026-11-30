@@ -1,5 +1,6 @@
 CC = gcc
-CFLAGS = -O3 -march=native -I.
+ARCH ?= x86-64
+CFLAGS = -O3 -march=$(ARCH) -mtune=generic -I.
 TEST_CFLAGS = -O2 -I. -I./test/unit
 
 all: discoal
