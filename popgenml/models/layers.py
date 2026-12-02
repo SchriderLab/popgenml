@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 
 from torch import nn
 import torch
@@ -30,17 +29,13 @@ class MLP(nn.Module):
                  activation=nn.ReLU, dropout=0.0):
         super(MLP, self).__init__()
         
-        # 1. Input layer block
         layers = [nn.Linear(input_dim, dim), norm(dim), activation(inplace=True), nn.Dropout(dropout)]
         
-        # 2. Hidden layer blocks (total blocks - 2 accounts for input and output layers)
         for _ in range(n_blk - 2):
             layers += [nn.Linear(dim, dim), norm(dim), activation(inplace=True), nn.Dropout(dropout)]
             
-        # 3. Output layer (no activation or normalization applied here)
         layers += [nn.Linear(dim, output_dim)]
         
-        # Unpack the list of layers into a Sequential container
         self.model = nn.Sequential(*layers)
 
     def forward(self, x):
@@ -53,7 +48,6 @@ class MLP(nn.Module):
         Returns:
             torch.Tensor: Output tensor of shape (batch_size, output_dim).
         """
-        # Flatten all dimensions except batch size (dim 0) before passing to linear layers
         return self.model(x.view(x.size(0), -1))
     
 
@@ -84,16 +78,13 @@ class RNNEstimator(nn.Module):
     def __init__(self, in_dim, out_dim, hidden_size=128, global_shape=84, n_heads=5, num_layers=6, dropout=0.0):
         super().__init__()
         
-        # Initialization of normalization and affine layers (Currently unused in forward pass)
         self.in_norm = nn.LayerNorm(in_dim)
         self.g_norm = nn.LayerNorm(global_shape)
         self.h_norm = nn.LayerNorm(hidden_size + global_shape)
         self.affine = nn.Linear(in_dim, in_dim)
         
-        # The input to the GRU will be the concatenated original input + transformer output (in_dim * 2)
         self.gru = nn.GRU(in_dim * 2, hidden_size, num_layers=num_layers, batch_first=True)
         
-        # Transformer Encoder to capture self-attention across the sequence
         encoder_layer = nn.TransformerEncoderLayer(
             d_model=in_dim, 
             nhead=n_heads, 
@@ -103,7 +94,6 @@ class RNNEstimator(nn.Module):
         )
         self.encoder = nn.TransformerEncoder(encoder_layer, num_layers=num_layers)
         
-        # MLP output head to map the GRU hidden state to the final output dimension
         self.out = nn.Sequential(
             nn.Linear(hidden_size, hidden_size), 
             nn.BatchNorm1d(hidden_size), 
@@ -114,7 +104,6 @@ class RNNEstimator(nn.Module):
             nn.Linear(hidden_size, out_dim)
         )
                 
-        # Class-level dropout (unused in forward pass unless explicitly called)
         self.drop = nn.Dropout(0.5)
         
     def forward(self, x, ls, drop=None):
@@ -130,31 +119,19 @@ class RNNEstimator(nn.Module):
         Returns:
             torch.Tensor: Output tensor of shape (batch_size, out_dim).
         """
-        # 1. Pass input through the Transformer to get self-attended features
         x0 = self.encoder(x)
   
-        # 2. Concatenate the original input features with the Transformer output features
-        # Shape becomes (batch_size, seq_len, in_dim * 2)
         x = torch.cat([x, x0], dim=-1)
   
-        # 3. Pack the padded sequence for efficient RNN processing (ignores padded zeros)
         x = pack_padded_sequence(x, ls, batch_first=True)
   
-        # 4. Pass through the GRU
-        # x contains the packed output, h contains the final hidden states for all layers
         x, h = self.gru(x)
         
-        # Extract the hidden state from the FIRST layer of the GRU.
-        # Note: h has shape (num_layers, batch_size, hidden_size). 
-        # Typically, h[-1] (the last layer's hidden state) is used. 
-        # If intending to use the final layer, consider changing h[0] to h[-1].
         h = h[0]
         
-        # 5. Apply optional runtime dropout to the hidden state
         if drop:
             h = drop(h)
         
-        # 6. Project to the final output dimension
         return self.out(h)
     
   

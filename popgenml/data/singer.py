@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 import os
 import glob
 import logging
@@ -20,18 +19,22 @@ def write_vcf(alignment: np.ndarray, positions: np.ndarray, L: float, vcf_path: 
     """
     Writes a binary alignment and positions to a VCF file.
     Vectorized for maximum I/O performance.
+
+    Args:
+        alignment (np.ndarray): Binary haplotype matrix of shape (num_haplotypes, num_sites).
+        positions (np.ndarray): Physical base-pair positions of length num_sites.
+        L (float): Total contig sequence length in base pairs (written to the VCF header).
+        vcf_path (str): Destination file path for the output VCF.
     """
     num_haplotypes, num_sites = alignment.shape
     is_diploid = (num_haplotypes % 2 == 0)
     num_samples = num_haplotypes // 2 if is_diploid else num_haplotypes
     
-    # Map integers to VCF characters in a single C-level sweep
     align_t = alignment.T
     char_array = np.full(align_t.shape, '.', dtype='U1')
     char_array[align_t == 0] = '0'
     char_array[align_t == 1] = '1'
     
-    # Phase genotypes across columns
     if is_diploid:
         char_array = char_array.reshape(num_sites, num_samples, 2)
         gt_strings = np.char.add(char_array[:, :, 0], '|')
@@ -50,7 +53,6 @@ def write_vcf(alignment: np.ndarray, positions: np.ndarray, L: float, vcf_path: 
         sample_names = [f"Sample_{i+1}" for i in range(num_samples)]
         f.write("\t".join(header + sample_names) + "\n")
         
-        # Write Data Rows efficiently
         for i in range(num_sites):
             prefix = f"chr1\t{pos_strings[i]}\t.\tA\tT\t.\tPASS\t.\tGT\t"
             f.write(prefix + "\t".join(gt_strings[i]) + "\n")
@@ -132,7 +134,7 @@ def singer(
         n_est = (num_sites / (4 * mutation_rate * L)) / h_n
 
     ratio = recomb_rate / mutation_rate
-    singer_executable = "singer_master"  # or "singer_master" depending on install
+    singer_executable = "singer_master"
 
     with tempfile.TemporaryDirectory() as temp_dir:
         temp_vcf_prefix = os.path.join(temp_dir, "temp_input")

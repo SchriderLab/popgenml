@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 import glob
 import os
 import tskit
@@ -23,7 +22,6 @@ class MSPrimeTreeDirLoader(object):
         self.ifiles_val = self.ifiles[:n_val]
         del self.ifiles[:n_val]
         
-        # counters
         self.ix = 0
         self.ix_val = 0
 
@@ -60,7 +58,6 @@ class MSPrimeTreeDirLoader(object):
             X.extend(x)
             indices.extend(e)
             
-        # use PyTorch Geometrics batch object to make one big graph
         batch = Batch.from_data_list(
             [
                 Data(x=torch.FloatTensor(X[k]), edge_index=indices[k])

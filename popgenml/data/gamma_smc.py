@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-# Standard library imports
 import os
 import sys
 import tempfile
@@ -8,12 +6,8 @@ import logging
 import importlib.util
 from typing import Iterator
 
-# Third-party imports
 import numpy as np
-# pandas and zstandard are used dynamically by the gamma_smc reader.py script,
-# so they must be installed in your environment even if not explicitly imported here.
 
-# Local popgenml imports
 from popgenml.data.trees import PGTreeSequence
 from popgenml.data.functions import distmat_to_tree
 
@@ -58,11 +52,7 @@ def gamma_smc(
     import logging
     import importlib.util
     import numpy as np
-    # Assumes these are in scope in your actual file:
-    # from popgenml.data.functions import distmat_to_tree
-    # from popgenml.data.trees import PGTreeSequence
 
-    # 1. Position bounds preparation
     if positions.max() <= 1.0:
         positions = positions * L
     positions = np.round(positions).astype(np.int32)
@@ -80,7 +70,6 @@ def gamma_smc(
         run_prefix = output_prefix if output_prefix is not None else os.path.join(temp_dir, "gamma_out")
         zst_output_path = f"{run_prefix}.zst"
         
-        # Write temporary VCF
         write_vcf(alignment, positions, L, temp_vcf_path)
         
         gamma_smc_cmd = [
@@ -91,14 +80,12 @@ def gamma_smc(
         ]
         
         try:
-            # 2. Execute Gamma-SMC
             subprocess.run(gamma_smc_cmd, check=True, capture_output=True)
             
             if not os.path.exists(zst_output_path):
                 logging.warning(f"Gamma-SMC succeeded but {zst_output_path} not found.")
                 return
                 
-            # 3. Dynamically load the 'reader.py' from the gamma_smc repository
             reader_path = os.path.join(gamma_smc_repo_dir, "src", "reader.py")
             if not os.path.exists(reader_path):
                 raise FileNotFoundError(f"Cannot find reader.py at {reader_path}")
@@ -108,7 +95,6 @@ def gamma_smc(
             sys.modules["gamma_smc_reader"] = reader
             spec.loader.exec_module(reader)
             
-            # Read distributions
             alphas, betas, meta = reader.open_posteriors(zst_output_path)
             
         except subprocess.CalledProcessError as e:
@@ -116,27 +102,22 @@ def gamma_smc(
             logging.error(f"Gamma-SMC failed. Error: {error_output}")
             return
 
-    # 4. Process the Posteriors into Genomic Intervals
     A = alphas.values if hasattr(alphas, 'values') else alphas
     B = betas.values if hasattr(betas, 'values') else betas
     
     n_sites = A.shape[0]
     
-    # Calculate midpoints for interval bounds
     midpoints = (positions[:-1] + positions[1:]) / 2.0
     starts = np.concatenate(([0.0], midpoints))
     ends = np.concatenate((midpoints, [L]))
     
-    # Scale absolute bounds to 0.0 - 1.0 proportions
     intervals = list(zip(starts / L, ends / L))
     
     iters = num_samples if mode == 'sample' else 1
     
-    # 5. Generate and Yield Trees
     for _ in range(iters):
         trees = []
         
-        # Derive local TMRCAs
         if mode == 'mean':
             tmrcas = A / B
         elif mode == 'sample':
@@ -144,10 +125,7 @@ def gamma_smc(
         else:
             raise ValueError("mode must be 'mean' or 'sample'")
             
-        # Build a topological tree for each interval
         for i in range(n_sites):
-            # distmat_to_tree divides distance by 2 for the node time.
-            # D must be 2 * TMRCA to yield node_time = TMRCA
             D = 2.0 * tmrcas[i]
             
             tree, _ = distmat_to_tree(D, method=method)

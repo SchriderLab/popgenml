@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 from popgenml.data.functions import newick_to_tree
 from popgenml.data.distributions import UniformFloatDiscrete, TruncatedExponential
 
@@ -21,9 +20,6 @@ import tskit
 import pyslim
 import warnings
 
-# scipy.stats._distn_infrastructure.rv_continuous and rv_discrete are the base classes
-# for continuous and discrete distributions, respectively.
-# We use this for type hinting to make the code clearer.
 Distribution = Union[stats._distn_infrastructure.rv_continuous, stats._distn_infrastructure.rv_discrete]
 import tempfile
 import os
@@ -70,13 +66,9 @@ class ParameterPrior:
         if not isinstance(n_samples, int) or n_samples <= 0:
             raise ValueError("'n_samples' must be a positive integer.")
         
-        # Create a dictionary to hold the samples for each variable.
         samples_dict = {}
         
-        # Iterate through the distributions provided during initialization.
         for var_name, distribution in self.distributions.items():
-            # Use the .rvs() method of the distribution object to generate random variates.
-            # The 'size' parameter determines how many samples are drawn.
             samples = distribution.rvs(size=n_samples)
             samples_dict[var_name] = samples
             
@@ -126,16 +118,22 @@ from .histories import TargetedHistory, PiecewiseConstantHistory, ChebyshevHisto
 
     
 def _parse_prior_value(value_str: str, safe_globals: dict) -> Any:
-    """Helper to parse a string from the config into a float, int, or distribution."""
+    """
+    Helper to parse a string from the config into a float, int, or distribution.
+
+    Args:
+        value_str (str): Raw string value read from an INI configuration file.
+        safe_globals (dict): Restricted global namespace passed to `eval` for distribution expressions.
+
+    Returns:
+        Any: Parsed integer, float, or evaluated distribution/history object.
+    """
     try:
-        # First try to parse as an integer
         return int(value_str)
     except ValueError:
         try:
-            # Then try as a float
             return float(value_str)
         except ValueError:
-            # If it fails, assume it's a Python expression for a distribution or class
             try:
                 return eval(value_str, safe_globals)
             except Exception as e:
@@ -154,14 +152,11 @@ def create_prior_from_config(config_source: str) -> Dict[str, Dict[str, Any]]:
     """
     config = configparser.ConfigParser()
     
-    # Detect if the input is a raw string (contains newlines or INI brackets) or a file path
     if '\n' in config_source or config_source.strip().startswith('['):
         config.read_string(config_source)
     else:
         config.read(config_source)
 
-    # Define a safe context for eval(), allowing access to 'stats' and custom classes.
-    # (Ensure these are defined/imported in the actual script)
     safe_globals = {
         'stats': stats,
         'math' : math,
@@ -176,24 +171,19 @@ def create_prior_from_config(config_source: str) -> Dict[str, Dict[str, Any]]:
 
     priors = {'base': {}, 'samples': {}, 'migration' : {}, 'discoal' : {}, 'demography' : {}, 'sweep' : {}}
     
-    # Process the [base] section for simple priors
     if 'base' in config:
         for key, value_str in config.items('base'):
             priors['base'][key] = _parse_prior_value(value_str, safe_globals)
 
-    # Process the [samples] section for population-specific priors
     if 'samples' in config:
         for pop_name, value_str in config.items('samples'):
-            # Initialize the nested dictionary for this population
             priors['samples'][pop_name] = {}
             
-            # Safely evaluate the string representation of the dictionary, e.g., "{'Nt': 'SplineHistory(...)'}"
             pop_config = ast.literal_eval(value_str)
             
             for key in pop_config.keys():
                 pop_config[key] = _parse_prior_value(pop_config[key], safe_globals)
             
-            # Assign it to the correct nested structure
             priors['samples'][pop_name] = pop_config
     
     if 'migration' in config:
@@ -253,9 +243,7 @@ class BaseSimulator:
         
         self._instant()
         
-    # instantiate prior (need to run each time)
     def _instant(self):
-        # --- Create priors from the config file or string ---
         priors = create_prior_from_config(self.config_source)
         
         base_priors = priors['base']
@@ -265,7 +253,6 @@ class BaseSimulator:
         self.demography_priors = priors['demography']
         self.sweep_priors = priors['sweep']
 
-        # --- Validate and store base priors ---
         required_base_keys = ['mu', 'r', 'l', 'ploidy']
         for key in required_base_keys:
             if key not in base_priors:
@@ -287,30 +274,24 @@ class BaseSimulator:
         self.L = L_val
         self.ploidy = ploidy_val
         
-        # --- Validate and store sample priors ---
         self.samples = {}
         required_sample_keys = ['n']
         
         for pop_name, pop_priors in sample_priors.items():            
-            # Ensure basic required keys exist for each population
             for key in required_sample_keys:
                 if key not in pop_priors:
                     raise KeyError(f"Required key '{key}' not found in priors for sample '{pop_name}'.")
             
-            # Ensure population size information is provided (either current N0 or trajectory Nt)
             if 'N0' not in pop_priors and 'Nt' not in pop_priors:
                 raise KeyError(f"Either 'N0' or 'Nt' must be specified for sample '{pop_name}'.")
 
-            # Validate that sample size 'n' is a valid positive integer
             if not isinstance(pop_priors['n'], int):
                 raise TypeError(f"'n' for sample '{pop_name}' must be an integer > 0.")
             if pop_priors['n'] < 0:
                 raise TypeError(f"'n' for sample '{pop_name}' must be an integer >= 0.")
             
-            # Store validated priors
             self.samples[pop_name] = pop_priors
             
-        # to store parameter values from make_demography:
         self.params = {}
 
     def set_seeds(self, seeds: Optional[dict] = None):
@@ -376,14 +357,11 @@ class MSPrimeSimulator(BaseSimulator):
         self._instant()
         demography = msprime.Demography()
 
-        # 1. Add populations and size changes
         for pop_name in self.samples.keys():
             if 'N0' in self.samples[pop_name].keys() and ('Nt' not in self.samples[pop_name].keys()):
                 N0 = self.samples[pop_name]['N0']
-                # If N0 is fixed
                 if isinstance(N0, (float, int)):
                     demography.add_population(name=pop_name, initial_size=N0)
-                # If N0 is a distribution (random variable)
                 else:
                     seed_ = None
                     if self.seeds:
@@ -398,15 +376,12 @@ class MSPrimeSimulator(BaseSimulator):
             elif 'Nt' in self.samples[pop_name].keys():
                 Nt = self.samples[pop_name]['Nt']
 
-                # If Nt is a discrete list of (Size, Time) tuples
                 if isinstance(Nt, list):
                     demography.add_population(name=pop_name, initial_size=self.samples[pop_name]['Nt'][0])
                     for N1, T in Nt:
                         demography.add_population_parameters_change(time=T, population=pop_name, initial_size=N1)
-                # If Nt is a single fixed historical size
                 elif isinstance(Nt, (int, float)):
                     demography.add_population(name=pop_name, initial_size=Nt)
-                # If Nt is a continuous curve distribution
                 else:
                     seed_ = None
                     if self.seeds:
@@ -422,7 +397,6 @@ class MSPrimeSimulator(BaseSimulator):
             else:
                 raise ValueError("All simulated populations must have a key 'Nt' or 'N0'")
 
-        # 2. Add migration events
         if self.migration_priors:
             for key in self.migration_priors:
                 src, dst = key.split(',')
@@ -435,13 +409,11 @@ class MSPrimeSimulator(BaseSimulator):
                     demography.add_migration_rate_change(time=0.0, source=src, dest=dst, rate=m)
                 
 
-        # 3. Add population splits (demography priors)
         if self.demography_priors:
             for key in self.demography_priors:
                 c1, c2, p = key.split(',')
                 T = self.demography_priors[key]
 
-                # Check if T is a fixed float or a random variable
                 if isinstance(T, float):
                     demography.add_population_split(time=T, derived=[c1, c2], ancestral=p)
                 else:
@@ -453,7 +425,6 @@ class MSPrimeSimulator(BaseSimulator):
                     T = T.rvs(size=1, random_state = seed_)[0]
                     demography.add_population_split(time=T, derived=[c1, c2], ancestral=p)
 
-        # Sort events chronologically to satisfy msprime requirements
         demography.sort_events()
         return demography
 
@@ -492,12 +463,10 @@ class MSPrimeSimulator(BaseSimulator):
 
         self.demography = self.make_demography()
 
-        # Prepare sample sizes
         samples = {}
         for pop in self.samples.keys():
             samples[pop] = self.samples[pop]['n']
 
-        # Resolve recombination rate (fixed or sampled)
         if isinstance(self.r, float):
             r = self.r
         else:
@@ -507,10 +476,8 @@ class MSPrimeSimulator(BaseSimulator):
                     seed_ = self.seeds['r']
             
             r = self.r.rvs(size=1)[0]
-            # add to the dictionary if randomly drawn
             self.params['r'] = r
 
-        # Simulate ancestry (trees)
         ts = msprime.sim_ancestry(
             samples=samples,
             sequence_length=self.L,
@@ -557,7 +524,6 @@ class MSPrimeSimulator(BaseSimulator):
         """
         result = {}
 
-        # Resolve mutation rate (fixed or sampled)
         if isinstance(self.mu, float):
             mu = self.mu
         else:
@@ -567,18 +533,14 @@ class MSPrimeSimulator(BaseSimulator):
                     seed_ = self.seeds['mu']
             
             mu = self.mu.rvs(size=1, random_state = seed_)[0]
-            # add to the dictionary if randomly drawn
             self.params['mu'] = mu
 
-        # Simulate mutations using a binary discrete model
         mutated_ts = msprime.sim_mutations(ts, rate=mu, model=self.mutation_model, random_seed=seed)
 
-        # Extract and format genotype matrix
         X = mutated_ts.genotype_matrix()
-        X[X > 1] = 1  # Enforce binary constraints for multiple hits
+        X[X > 1] = 1
         X = X.T
 
-        # Extract and scale positions relative to sequence length L
         sites = [u.position for u in list(mutated_ts.sites())]
         sites = np.array(sites) / self.L
 
@@ -604,7 +566,6 @@ class SLiMSimulator(MSPrimeSimulator):
         super().__init__(config_file)
         self.mutation_model = mutation_model
         
-        # Load slim specific priors
         try:
             priors = create_prior_from_config(self.config_path)
             self.slim_priors = priors.get('slim', {})
@@ -654,6 +615,13 @@ class SLiMSimulator(MSPrimeSimulator):
         """
         Dynamically builds a SLiM recipe.
         Toggles between fast neutral simulation and explicit BGS depending on config.
+
+        Args:
+            out_path (str): File path where SLiM should write the output `.trees` file.
+            seed (int): Random seed for the SLiM simulation.
+
+        Returns:
+            str: Complete SLiM Eidos script text.
         """
         enable_bgs = self.slim_priors.get('enable_bgs', False)
         
@@ -662,8 +630,6 @@ class SLiMSimulator(MSPrimeSimulator):
         N_oldest = t_events[0][1]
         
         if enable_bgs:
-            # --- BGS ENABLED ---
-            # Needs sufficient burn-in to reach mutation-selection balance
             burn_in_factor = self.slim_priors.get('burnin_factor', 10)
             burn_in = int(burn_in_factor * N_oldest)
             
@@ -671,14 +637,11 @@ class SLiMSimulator(MSPrimeSimulator):
             mu_s = self.slim_priors.get('dfe_mean', -0.013)
             h = self.slim_priors.get('dominance', 0.5)
             
-            # Use specific deleterious rate if provided, otherwise default to neutral rate
             U_del = self.slim_priors.get('U_del', self.params['mu'])
             
             mut_rate_str = f"initializeMutationRate({U_del});"
             mut_type_str = f"initializeMutationType(\"m1\", {h}, \"g\", {mu_s}, {sh});"
         else:
-            # --- PURE NEUTRAL ---
-            # No burn-in needed (recapitation handles it), no mutations (msprime handles it)
             burn_in = 0
             mut_rate_str = "initializeMutationRate(0.0);"
             mut_type_str = "initializeMutationType(\"m1\", 0.5, \"f\", 0.0);"
@@ -747,7 +710,6 @@ class SLiMSimulator(MSPrimeSimulator):
             
             ts = tskit.load(out_trees)
             
-        # --- Coalescent Recapitation FIRST ---
         t_events = self._get_demography_events()
         N_oldest = t_events[0][1]
         
@@ -760,7 +722,6 @@ class SLiMSimulator(MSPrimeSimulator):
                 random_seed=seeds[0] if seeds[0] else 42
             )
 
-        # --- Subsample SECOND ---
         pop_name = list(self.samples.keys())[0]
         n_samples = self.samples[pop_name]['n']
         
@@ -775,8 +736,6 @@ class SLiMSimulator(MSPrimeSimulator):
             
         ts = ts.simplify(keep_nodes)
             
-        # Overlay neutral mutations (Note: msprime will remove the deleterious 
-        # mutations from the final tree by default unless keep=True is set internally)
         ret = self.mutate_and_return_(ts, seed=seeds[1])
         ret['r'] = self.params['r']
         
@@ -818,11 +777,8 @@ class DiscoalSimulator(BaseSimulator):
         super().__init__(config_file)
 
         if self.discoal_priors is not None:
-            # Selection coefficient
             self.s = self.discoal_priors.get('s', None)
-            # Prior on location of selection within the sequence
             self.x = self.discoal_priors.get('x', None)
-            # Additional raw arguments passed directly to the discoal CLI
             self.args = self.discoal_priors.get('args', None)
         else:
             self.s = None
@@ -842,6 +798,8 @@ class DiscoalSimulator(BaseSimulator):
         ----------
         verbose : bool, default=False
             If True, prints the constructed discoal shell command before execution.
+        seeds : tuple of (int, int), optional
+            Optional pair of integer random seeds passed to discoal via `-d s1 s2`.
 
         Returns
         -------
@@ -859,7 +817,6 @@ class DiscoalSimulator(BaseSimulator):
         """
         pops = []
 
-        # 1. Parse sample priors to gather population histories
         for ix, pop_name in enumerate(sorted(self.samples.keys())):
             if 'N0' in self.samples[pop_name].keys() and ('Nt' not in self.samples[pop_name].keys()):
                 N0 = self.samples[pop_name]['N0']
@@ -889,11 +846,9 @@ class DiscoalSimulator(BaseSimulator):
 
             pops.append((N0, Nt, n))
 
-        # use the first population's N0 as the reference size for scaling
         N0 = pops[0][0]
         self.N = N0
 
-        # get recombination and mutation rates
         if isinstance(self.r, float):
             r = self.r
         else:
@@ -914,24 +869,20 @@ class DiscoalSimulator(BaseSimulator):
                     
             mu = self.mu.rvs(size = 1, random_state = seed_)[0]
 
-        # get scaled population genetic parameters
         theta = 4 * N0 * self.L * mu
         rho = 4 * N0 * self.L * r
 
         total_n = sum([u[-1] for u in pops])
 
-        # base discoal command
         cmd = f'discoal {total_n} 1 100001 -t {theta} -r {rho} -T'
 
         if len(pops) > 1:
             cmd += f" -p {len(pops)} " + ' '.join([str(u[-1]) for u in pops])
 
-        # add population size changes scaling relative to N0
         size_strs = []
         for ix, pop in enumerate(pops):
             N0_, Nt, n = pop
 
-            # subpopulations (ix > 0) split off from the ancestral population
             if ix > 0:
                 pop_size_str = f' -en 0.0 {ix} {N0_ / N0}'
             else:
@@ -939,20 +890,17 @@ class DiscoalSimulator(BaseSimulator):
 
             if Nt is not None:
                 for (N, t) in Nt[1:]:
-                    # discoal times are scaled by 4*N0
                     pop_size_str += f' -en {t / (4 * N0)} {ix} {N / N0}'
 
             size_strs.append(pop_size_str)
 
         cmd = ' '.join([cmd] + size_strs)
 
-        # add selection flags and raw arguments
         if self.args is not None:
             cmd = ' '.join((cmd, self.args))
 
         if self.s is not None:
             s = self.s if isinstance(self.s, float) else self.s.rvs(size=1)[0]
-            # scale selection coefficient (alpha = 4*N0*s)
             cmd = ' '.join((cmd, f'-a {4 * N0 * s}'))
 
         if self.x is not None:
@@ -1003,13 +951,10 @@ class DiscoalSimulator(BaseSimulator):
         """
         args = shlex.split(cmd_)
         
-        # run and capture output into memory
         result = subprocess.run(args, capture_output=True, text=True, check=True)
         
-        # splitlines() handles the line breaks, and we strip any extra whitespace
         lines = [line.rstrip() for line in result.stdout.splitlines()]
 
-        # delete the unnecessary lines at the top
         while True:
             line = lines[0]
 
@@ -1027,7 +972,6 @@ class DiscoalSimulator(BaseSimulator):
         l = 0
         bins = [0]
 
-        # parse tree sequence intervals and Newick trees
         while True:
             if len(lines) == 0:
                 break
@@ -1054,7 +998,6 @@ class DiscoalSimulator(BaseSimulator):
             else:
                 break
 
-        # fast-forward to segregating sites matrix
         start = 0
         while lines[start] != '//':
             start += 1

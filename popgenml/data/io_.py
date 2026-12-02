@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 import gzip
 import numpy as np
 import os
@@ -25,24 +24,18 @@ def load_vcf(vcf_path: str) -> tuple[np.ndarray, np.ndarray]:
     haplotypes = []
     
     for variant in vcf:
-        # A mono-allelic mutation has exactly one alternate allele.
         if len(variant.ALT) != 1:
             continue
             
         positions.append(float(variant.POS))
         
-        # variant.genotypes returns [allele1, allele2, phased_boolean]
-        # Slice [:, :2] to drop the phase boolean, leaving numeric allele calls.
-        # cyvcf2 inherently uses -1 for missing data, so no transformation is needed here.
         gts = np.array(variant.genotypes)[:, :2]
         
-        # Flatten to treat each chromosome copy as an independent sequence/haplotype.
         haplotypes.append(gts.flatten())
         
     if not haplotypes:
         return np.array([]), np.array([])
         
-    # Stack into a 2D array and transpose to (num_haplotypes, num_sites)
     alignment = np.vstack(haplotypes).T.astype(np.int8)
     positions = np.array(positions, dtype=np.float32)
     
@@ -62,27 +55,21 @@ def write_vcf(alignment: np.ndarray, positions: np.ndarray, L: int, vcf_path: st
     """
     num_haplotypes, num_sites = alignment.shape
     
-    # Check if we can pair the haplotypes back into diploid samples
     is_diploid = (num_haplotypes % 2 == 0)
     num_samples = num_haplotypes // 2 if is_diploid else num_haplotypes
     
     with open(vcf_path, 'w') as f:
-        # 1. Write VCF Meta-information headers
         f.write("##fileformat=VCFv4.2\n")
         f.write(f"##contig=<ID=chr1,length={L}>\n")
         f.write('##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">\n')
         
-        # 2. Write the Column Header
-        # Generate dummy sample names
         header = ["#CHROM", "POS", "ID", "REF", "ALT", "QUAL", "FILTER", "INFO", "FORMAT"]
         sample_names = [f"Sample_{i+1}" for i in range(num_samples)]
         f.write("\t".join(header + sample_names) + "\n")
         
-        # 3. Write the Variant Records
         for site_idx in range(num_sites):
             pos = int(positions[site_idx])
             
-            # Using placeholders for dropped metadata
             chrom = "chr1"
             ref = "A" 
             alt = "T"
@@ -92,13 +79,11 @@ def write_vcf(alignment: np.ndarray, positions: np.ndarray, L: int, vcf_path: st
             site_alleles = alignment[:, site_idx]
             
             if is_diploid:
-                # Pair adjacent haplotypes into phased diploid genotypes (e.g., 0|1)
                 for i in range(0, num_haplotypes, 2):
                     a1 = "." if site_alleles[i] == -1 else str(site_alleles[i])
                     a2 = "." if site_alleles[i+1] == -1 else str(site_alleles[i+1])
                     row.append(f"{a1}|{a2}")
             else:
-                # Handle as haploid genotypes
                 for i in range(num_haplotypes):
                     a1 = "." if site_alleles[i] == -1 else str(site_alleles[i])
                     row.append(a1)
@@ -156,12 +141,6 @@ def write_to_ms(ofile, X, sites, params = None):
 def split(word):
     return [char for char in word]
     
-######
-# generic function for msmodified
-# ----------------
-# takes a gzipped ms file
-# returns a list of genotype matrices, introgressed allele matrices (if *.anc file is provided),
-# a list of position vectors, and a list of the parameters listed in the \\ line if any
 def load_ms(msFile, ancFile = None, n = None, flip_alleles = False):
     if '.gz' in msFile:
         msFile = gzip.open(msFile, 'r')
@@ -170,7 +149,6 @@ def load_ms(msFile, ancFile = None, n = None, flip_alleles = False):
         msFile = open(msFile, 'r')
         f = lambda u: u
 
-    # no migration case
     if ancFile is not None:
         ancFile = gzip.open(ancFile, 'r')
 
@@ -220,8 +198,6 @@ def load_ms(msFile, ancFile = None, n = None, flip_alleles = False):
             continue
         
         if flip_alleles:
-            # destroy the perfect information regarding
-            # which allele is the ancestral one
             for k in range(x.shape[1]):
                 if np.sum(x[:,k]) > x.shape[0] / 2.:
                     x[:,k] = 1 - x[:,k]
@@ -253,9 +229,6 @@ def load_ms(msFile, ancFile = None, n = None, flip_alleles = False):
         
     return X, Y, P, params
 
-#######
-## Stuff for SLiM...
-#######
 def parse_fixations(fixationLines):
     fixations = []
     mode = 0
@@ -277,7 +250,6 @@ def process_slim_sample(sampleText, locs, genomes, sampleSize1):
     introgressedAlleles = []
     fixationLines = []
     for line in sampleText:
-        # sys.stderr.write(line+"\n")
         if mode == 0:
             if line.startswith("Emitting fixations"):
                 mode = 1
@@ -393,7 +365,6 @@ def read_slim(output, sampleSize1, physLen, return_introgressed = True):
         if line.startswith("Sampling at generation"):
             totSampleCount += 1
     samplesToSkip = totSampleCount-numSamples
-    #sys.stderr.write("found {} samples and need to skip {}\n".format(totSampleCount, samplesToSkip))
     
     mode = 0
     samplesSeen = 0

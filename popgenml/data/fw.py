@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 
 from popgenml.data.relate import make_FW_rep
 
@@ -134,8 +133,6 @@ class FWRep(object):
             
             W = (W + W2) / 2.
 
-        # inverse cdf and then back from log space
-        # gives the intended inter-arrival time in generations
         W = self.cdf(np.clip(W, self.cdf.x[0], np.nanmax(self.cdf.x)))
         W = np.exp(W)
         
@@ -172,7 +169,7 @@ class FWRep(object):
         t_coal = np.cumsum(diffs[::-1])[::-1]
 
         tables = tskit.TableCollection(sequence_length = 1000)
-        node_table = tables.nodes  # set up an alias, for efficiency
+        node_table = tables.nodes
         for k in range(self.n_nodes):
             node_table.add_row(flags = 1, population = 0, individual = k, time = 0.)
             
@@ -192,12 +189,10 @@ class FWRep(object):
         ages = np.zeros(2 * self.n_nodes - 1)
         ages[:len(t_coal)] = t_coal
         
-        # add the root
         root = TreeNode(name = str(2 * self.n_nodes - 2))
         root.age = ages[0]
         root.id = 2 * self.n_nodes - 2
         
-        # add the first child
         root.children = [TreeNode(name = str(2 * self.n_nodes - 3), parent = root)]
         root.children[0].id = 2 * self.n_nodes - 3
         root.children[0].age = ages[1]
@@ -212,7 +207,6 @@ class FWRep(object):
 
             ii = np.where((df > 0))[0]
             
-            # add a child to the first
             ii = ii[0]
             
             iix = min([u.id for u in nodes]) - 1
@@ -251,6 +245,5 @@ class FWRep(object):
 
             return t_coal, ts_tree, F, W
         except Exception as e:
-            # debug?
             return None, None, None, None
 

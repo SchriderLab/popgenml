@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 
 import os
 import tempfile
@@ -14,7 +13,6 @@ import importlib.resources
 
 RELATE_PATH = 'Relate'
 
-# Grab the file path from the package and convert the Traversable object to a string
 rscript_path = str(importlib.resources.files('popgenml').joinpath('scripts', 'ms2haps.py'))
 
 rcmd = 'cd {3} && python3 ' + rscript_path + ' {0} {1} {2}'
@@ -40,7 +38,6 @@ def make_FW_rep(root, sample_sizes):
 
     non_zero_ages = sorted(non_zero_ages, reverse=True)
 
-    # indexed by assinged id
     F = np.zeros((sum(sample_sizes) - 1, sum(sample_sizes) - 1))
 
     children = root.children
@@ -103,7 +100,6 @@ def parse_line(line, s0, s1):
     
     edges = []
     
-    # new tree
     line = line.replace(':', ' ').replace('(', '').replace(')', '').replace('\n', '')
     line = line.split(' ')[:-1]
     
@@ -156,7 +152,6 @@ def parse_line(line, s0, s1):
     
     data = dict()
     
-    # pop_labels + mutation
     if s1 > 0:
         for node in T_names[:s0]:
             data[node] = np.array([0., 1., 0., 0., mut_dict[node]])
@@ -191,9 +186,7 @@ def parse_line(line, s0, s1):
                 
                 if p not in data.keys():
                     d = np.zeros(data[c_].shape)
-                    # pop_label
                     d[-2] = 1.
-                    # time
                     d[0] = data[c_][0] + branch_l
                     
                     if p in mut_dict.keys():
@@ -226,7 +219,6 @@ def read_anc(anc_file, pop_sizes = (40,0)):
     
     anc_file = open(anc_file, 'r')
     
-    # we're at the beginning of a block
     for k in range(3):
         line = anc_file.readline()
     
@@ -277,7 +269,6 @@ def read_anc_to_tskit_trees(anc_file, total_snps):
     tree_blocks = []
     
     with open(anc_file, 'r') as f:
-        # Skip the first 3 lines (Relate .anc header blocks)
         for _ in range(3):
             f.readline()
             
@@ -285,7 +276,6 @@ def read_anc_to_tskit_trees(anc_file, total_snps):
             if '(' not in line:
                 continue
                 
-            # Clean and tokenize the line
             line_clean = line.replace(':', ' ').replace('(', '').replace(')', '').strip()
             if not line_clean:
                 continue
@@ -318,7 +308,6 @@ def read_anc_to_tskit_trees(anc_file, total_snps):
     if not tree_blocks:
         return [], []
 
-    # 1. Identify global samples (nodes that only ever appear as children)
     global_children = set()
     global_parents = set()
     for block in tree_blocks:
@@ -329,14 +318,11 @@ def read_anc_to_tskit_trees(anc_file, total_snps):
     global_samples = sorted(list(global_children - global_parents))
     N_samples = len(global_samples) if global_samples else 0
 
-    # 2. Build a global table collection to guarantee contiguous interval tracking
     tables = tskit.TableCollection(sequence_length=float(total_snps))
     
-    # Samples are reused across all blocks (0 to N_samples - 1)
     for i in range(N_samples):
         tables.nodes.add_row(flags=tskit.NODE_IS_SAMPLE, time=0.0)
 
-    # 3. Add edges block by block, isolating internal nodes to prevent time leaking
     for i, block in enumerate(tree_blocks):
         left_snp = float(block['start_snp'])
         if i < len(tree_blocks) - 1:
@@ -353,7 +339,6 @@ def read_anc_to_tskit_trees(anc_file, total_snps):
             
         max_node_id = max(all_nodes)
         
-        # Calculate branch times LOCALLY for this tree block
         node_times = {n: 0.0 for n in range(N_samples)}
         for _ in range(max_node_id + 1):
             changed = False
@@ -366,7 +351,6 @@ def read_anc_to_tskit_trees(anc_file, total_snps):
             if not changed:
                 break
                 
-        # Generate new globally unique internal nodes for THIS block only
         local_node_map = {n: n for n in range(N_samples)}
         
         for n_id in sorted(list(all_nodes)):
@@ -375,7 +359,6 @@ def read_anc_to_tskit_trees(anc_file, total_snps):
                 global_id = tables.nodes.add_row(flags=0, time=t)
                 local_node_map[n_id] = global_id
                 
-        # Register the edges into the global timeline
         for p, c in block['edges']:
             global_p = local_node_map[p]
             global_c = local_node_map[c]
@@ -387,8 +370,6 @@ def read_anc_to_tskit_trees(anc_file, total_snps):
     out_trees = []
     out_snps = []
     
-    # 4. Extract standardized trees. Because we use ts.trees(), 
-    # the sum of (right - left) is mathematically guaranteed to equal total_snps.
     for tree in ts.trees():
         num_snps = int(round(tree.interval.right - tree.interval.left))
         
@@ -424,7 +405,6 @@ def read_anc_to_tskit_trees(anc_file, total_snps):
         clean_ts = local_tables.tree_sequence()
         clean_tree = clean_ts.first(sample_lists=True)
         
-        # Handle Relate uncoalesced roots
         if clean_tree.num_roots > 1:
             dummy_tables = clean_ts.dump_tables()
             roots = clean_tree.roots
@@ -443,11 +423,6 @@ def read_anc_to_tskit_trees(anc_file, total_snps):
         
     return out_trees, out_snps
 
-# Example usage:
-# tskit_trees = read_anc_to_tskit_trees("my_data.anc")
-# for tree, (start, end) in tskit_trees:
-#     print(f"Tree spans from {start:.3f} to {end:.3f}")
-#     print(f"Total Roots: {tree.num_roots}, Total Edges: {tree.num_edges}")
     
 def harmonic_number(n):
     return np.sum(np.array(range(1, n), dtype = np.float32) ** -1)
@@ -457,13 +432,18 @@ def get_haps_positions(filename):
     Parses a .haps file and returns a list of SNP positions.
     Assumes standard Oxford format: 
     CHR ID POS REF ALT G1 G2 ...
+
+    Parameters:
+        filename (str): Path to the Oxford-format `.haps` file.
+
+    Returns:
+        list[int]: Physical base-pair positions of all sites in the file.
     """
     positions = []
     with open(filename, 'r') as f:
         for line in f:
             if not line.strip():
                 continue
-            # Split by whitespace and take the 3rd element (index 2)
             parts = line.split()
             if len(parts) > 2:
                 positions.append(int(parts[2]))
@@ -528,7 +508,6 @@ def relate(X, sites, n_samples, mu, r, L, N = None, diploid = False, verbose = F
     
     map_file = ms_file.replace('.msOut', '.map')
     
-    # for constant recombination rate across the entire chrom
     ofile = open(map_file, 'w')
     ofile.write('pos COMBINED_rate Genetic_Map\n')
     ofile.write('0 {} 0\n'.format(r * 10**8))
@@ -538,7 +517,6 @@ def relate(X, sites, n_samples, mu, r, L, N = None, diploid = False, verbose = F
     haps = list(map(os.path.abspath, sorted(glob.glob(os.path.join(odir, '*.haps')))))
     samples = list(map(os.path.abspath, [u.replace('.haps', '.sample') for u in haps if os.path.exists(u.replace('.haps', '.sample'))]))
     
-    # we need to rewrite the haps files (for haploid organisms)
     if diploid:
         for sample in samples:
             f = open(sample, 'w')
@@ -550,7 +528,6 @@ def relate(X, sites, n_samples, mu, r, L, N = None, diploid = False, verbose = F
             f.close()
 
     else:
-        # we need to rewrite the haps files (for haploid organisms)
         for sample in samples:
             f = open(sample, 'w')
             f.write('ID_1 ID_2 missing\n')
@@ -565,12 +542,9 @@ def relate(X, sites, n_samples, mu, r, L, N = None, diploid = False, verbose = F
         ofile = ofile[:-1]
     
     if N is None:
-        # Estimate N_hap directly using Watterson's estimator
-        # X.shape[1] = segregating sites, X.shape[0] = number of haplotypes
         theta_w = X.shape[1] / harmonic_number(X.shape[0])
         N_hap = theta_w / (2 * mu * L)
     else:
-        # If the user provided individual N, convert to N_hap
         N_hap = 2 * N if diploid else N
     
     cmd_ = relate_cmd.format(mu, N_hap, haps[0], 

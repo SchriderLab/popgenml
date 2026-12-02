@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 import inspect
 import warnings
 from typing import Any, Callable, Dict, List, Tuple, Union
@@ -106,7 +105,6 @@ class SiteDistanceMatrixTransform(TSTransform):
             if not sites_in_tree:
                 continue
 
-            # Directly call the external tree_to_distmat function
             distmat = tree_to_distmat(tree)
 
             for site in sites_in_tree:
@@ -349,10 +347,8 @@ class RandomSampleShuffle(AlignmentTransform):
         """
         n, l = matrix.shape
 
-        # Generate a random permutation of row indices (0 to n-1)
         shuffled_indices = np.random.permutation(n)
 
-        # Apply the permutation to the matrix rows
         shuffled_matrix = matrix[shuffled_indices, :]
 
         return shuffled_matrix, positions
@@ -409,24 +405,19 @@ class PadCrop(AlignmentTransform):
         """
         n, l = matrix.shape
 
-        # 1. Randomly crop if larger than l_new
         if l > self.l_new:
             start_idx = np.random.randint(0, l - self.l_new + 1)
             end_idx = start_idx + self.l_new
             return matrix[:, start_idx:end_idx], positions[start_idx:end_idx]
 
-        # 2. Do nothing if exactly l_new
         elif l == self.l_new:
             return matrix, positions
 
-        # 3. Symmetrically pad if smaller than l_new
         else:
             pad_total = self.l_new - l
             pad_left = pad_total // 2
             pad_right = pad_total - pad_left
 
-            # np.pad requires padding tuples for every dimension:
-            # ((dim0_before, dim0_after), (dim1_before, dim1_after))
             padded_matrix = np.pad(
                 matrix,
                 pad_width=((0, 0), (pad_left, pad_right)),
@@ -434,7 +425,6 @@ class PadCrop(AlignmentTransform):
                 constant_values=self.matrix_pad_val,
             )
 
-            # positions is 1D (l,), so we just pad its single dimension
             padded_positions = np.pad(
                 positions,
                 pad_width=(pad_left, pad_right),
@@ -485,7 +475,6 @@ class WindowedStats(AlignmentTransform):
         self.window_size_bp = window_size_bp
         self.ploidy = ploidy
 
-        # Validate that requested stats exist in our dictionary
         for stat in stat_names:
             if stat not in STAT_FUNCS:
                 raise ValueError(
@@ -519,20 +508,16 @@ class WindowedStats(AlignmentTransform):
 
         L_bp = L
 
-        # Convert relative floating positions [0, 1] to integer base pairs
         pos_bp = (positions * L_bp).astype(int)
 
-        # Calculate the total number of windows
         num_windows = int(np.ceil(L_bp / self.window_size_bp))
 
-        # Initialize an empty list for each stat
         results = {stat: [] for stat in self.stat_names}
 
         for w in range(num_windows):
             start_bp = w * self.window_size_bp
             end_bp = start_bp + self.window_size_bp
 
-            # Mask to find sites falling within this specific window
             mask = (pos_bp >= start_bp) & (pos_bp < end_bp)
             win_matrix = matrix[:, mask]
             win_pos = pos_bp[mask]
@@ -540,13 +525,10 @@ class WindowedStats(AlignmentTransform):
             for stat in self.stat_names:
                 func = STAT_FUNCS[stat]
 
-                # If a window has fewer than 2 sites, most stats will fail.
-                # We append a placeholder scalar NaN, which we will reshape later.
                 if win_matrix.shape[1] < 2:
                     results[stat].append(np.nan)
                     continue
 
-                # Dynamically dispatch arguments based on what the function accepts
                 sig = inspect.signature(func)
                 kwargs = {}
                 if "pos" in sig.parameters:
@@ -555,19 +537,15 @@ class WindowedStats(AlignmentTransform):
                     kwargs["ploidy"] = self.ploidy
 
                 try:
-                    # Suppress division-by-zero warnings that scikit-allel throws on edge cases
                     with warnings.catch_warnings():
                         warnings.simplefilter("ignore")
                         val = func(win_matrix, **kwargs)
                     results[stat].append(val)
                 except Exception:
-                    # Catch underlying math domain errors and fallback to NaN
                     results[stat].append(np.nan)
 
-        # Cleanup: Convert lists to appropriately shaped NumPy arrays
         final_results = {}
         for stat in self.stat_names:
-            # Find the first valid (non-NaN) window to determine the shape of the stat.
             valid_shapes = [
                 np.array(v).shape
                 for v in results[stat]
@@ -575,20 +553,17 @@ class WindowedStats(AlignmentTransform):
             ]
 
             if not valid_shapes:
-                # Edge case: If the entire genome is completely empty
                 final_results[stat] = np.full(num_windows, np.nan)
             else:
                 expected_shape = valid_shapes[0]
 
                 cleaned_stat = []
                 for v in results[stat]:
-                    # Replace placeholder NaNs with an array of NaNs of the correct shape
                     if np.isscalar(v) and np.isnan(v):
                         cleaned_stat.append(np.full(expected_shape, np.nan))
                     else:
                         cleaned_stat.append(v)
 
-                # Stack along the first dimension so shape is (num_windows, *stat_shape)
                 final_results[stat] = np.stack(cleaned_stat)
 
         return final_results

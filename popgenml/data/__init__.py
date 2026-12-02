@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 from .relate import relate
 from .singer import singer
 from .trees import PGTreeSequence

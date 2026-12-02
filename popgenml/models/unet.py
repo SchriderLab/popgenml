@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 import torch
 
 from torch import Tensor
@@ -88,7 +87,6 @@ class ResBlock(nn.Module):
         
         return x
 
-# in V2 I replace the VGG Block with Residual convolution blocks with the ELU activation function
 class NestedUNet(nn.Module):
     def __init__(self, num_classes, input_channels=3, filter_multiplier = 1, 
                  deep_supervision = False, small = False, **kwargs):

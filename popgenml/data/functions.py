@@ -28,39 +28,26 @@ def flip(arr):
     Returns:
         A new 2D (n, l) NumPy array with the columns conditionally flipped.
     """
-    # Create a copy to avoid modifying the original array
     arr_flipped = arr.copy()
     
     n, l = arr_flipped.shape
 
-    # 1. Identify valid (non-masked) entries
     valid_mask = (arr_flipped != 0.5)
 
-    # 2. Count valid entries per column to determine adaptive thresholds
-    valid_counts = valid_mask.sum(axis=0)  # Shape (l,)
-    thresholds = valid_counts / 2.0        # Shape (l,) using float division
+    valid_counts = valid_mask.sum(axis=0)
+    thresholds = valid_counts / 2.0
 
-    # 3. Calculate the sum of each column, ignoring masked values
-    # np.where replaces the 0.5s with 0s so they don't affect the sum
     col_sums = np.where(valid_mask, arr_flipped, 0).sum(axis=0) 
 
-    # 4. Condition 1: Find columns where sum > threshold
-    # Note: Renamed from mask_less_than to mask_greater to match the > operator
     mask_greater = col_sums > thresholds
 
-    # 5. Condition 2: Find columns where sum == threshold
     mask_equal = col_sums == thresholds
 
-    # 6. For 'equal' columns, create a 50% probability mask
     random_probs = np.random.rand(l)
     mask_random_flip = (mask_equal) & (random_probs < 0.5)
 
-    # 7. Combine the masks: flip if (sum > threshold) OR (sum == threshold and random < 0.5)
     total_flip_mask = mask_greater | mask_random_flip
 
-    # 8. Apply the flip
-    # total_flip_mask is 1D (l,), but NumPy broadcasting handles the 2D array.
-    # Because 1 - 0.5 = 0.5, the masked values naturally remain unchanged!
     arr_flipped[:, total_flip_mask] = 1 - arr_flipped[:, total_flip_mask]
 
     return arr_flipped
@@ -108,7 +95,6 @@ def newick_to_tree(
         if len(newick_node.descendants) == 0:
             leaves.append(newick_node)
     
-    # 1. Add individuals and pre-allocate sample leaf nodes in 0 .. n_samples - 1 order
     leaves.sort(key=lambda n: int(n.name))
     for _ in range(len(leaves)):
         tables.individuals.add_row(flags=0)
@@ -139,13 +125,11 @@ def newick_to_tree(
                 flags=0, time=time, metadata=metadata, individual=-1
             )
         else:
-            # Update time for pre-allocated leaf nodes during top-down walk
             node_id = id_map[newick_node]
             tables.nodes[node_id] = tables.nodes[node_id].replace(time=time)
         
         return id_map[newick_node]
     
-    # 2. Walk top-down from root to compute relative node times and edges
     root = next(tree.walk())
     get_or_add_node(root, 0.0)
     
@@ -163,7 +147,6 @@ def newick_to_tree(
             child_node_id = get_or_add_node(child, parent_time - length)
             tables.edges.add_row(0, span, node_id, child_node_id)
     
-    # 3. Shift node times so leaves are at 0.0 and internal nodes are > 0.0
     nodes = list(tables.nodes.copy())
     youngest = min(tables.nodes.time)
     tables.nodes.clear()
@@ -177,7 +160,6 @@ def newick_to_tree(
     
     tables.sort()
     
-    # Return the seeked first Tree (not an unseeked Tree or raw TreeSequence)
     return tables.tree_sequence().first()
 
 def compute_coalescent_inverses(times):
@@ -195,26 +177,17 @@ def compute_coalescent_inverses(times):
     """
     t = np.array(times, dtype=float)
     
-    # The list is defined as n - 1 long, so n is length + 1
     n = len(t) + 1
     
-    # Calculate differences (t_{k+1} - t_k)
-    # This reduces the array size by 1 (from n-1 items to n-2 items)
     dt = t[1:] - t[:-1]
     
-    # Calculate midpoints (t_{k+1} + t_k) / 2
     midpoints = 0.5 * (t[1:] + t[:-1])
     
-    # Create k values corresponding to the indices 0, 1, ..., len(dt)-1
     k = np.arange(len(dt))
     
-    # Calculate binomial coefficient (n - k choose 2)
-    # Formula: x(x-1)/2
     lineages = n - k
     binom = (lineages * (lineages - 1)) / 2.0
     
-    # Compute the final inverse value
-    # We add a small epsilon or handle division by zero if t values are identical
     with np.errstate(divide='ignore'):
         inv_scaled_diffs = (binom * dt) ** -1
         
@@ -238,7 +211,6 @@ def tree_to_FW(tree: tskit.Tree):
         - s (np.ndarray): A sorted array of unique coalescence times, plus 0.
     """
 
-    # Get the unique coalescence times (ages of internal nodes) sorted descending
     coalescence_times = sorted(
         list(set(tree.time(u) for u in tree.nodes() if tree.is_internal(u))),
         reverse=True
@@ -247,42 +219,26 @@ def tree_to_FW(tree: tskit.Tree):
 
     n = len([u for u in tree.nodes() if tree.is_leaf(u)])
 
-    # Initialize the F matrix
-    # The size is (n-1) x (n-1) corresponding to the n-1 coalescence events
     F = np.zeros((n - 1, n - 1))
 
-    # Get start and end times for each branch in the tree.
-    # A branch is defined by a node and its parent. The time interval for a
-    # branch is (time of parent, time of node).
     start_end = np.array([
         (tree.time(tree.parent(u)), tree.time(u))
         for u in tree.nodes() if tree.parent(u) != tskit.NULL
     ])
 
-    # Fill the diagonal of F with the number of extant lineages [2, 3, ..., n]
     F[np.diag_indices_from(F)] = np.arange(2, n + 1)
 
-    # Get indices for the lower triangle of F (excluding the diagonal)
     i, j = np.tril_indices(F.shape[0], -1)
 
-    # Use NumPy broadcasting to efficiently count branches within time intervals
-    # For each (i, j) pair, the time interval is [s[j], s[i]] because s is reverse sorted.
     start_end_b = np.tile(start_end, (len(i), 1, 1))
     start_b = np.tile(s[j], (start_end.shape[0], 1)).T
     end_b = np.tile(s[i], (start_end.shape[0], 1)).T
 
-    # Count how many branches are fully contained within each interval [start, end]
-    # A branch (parent_time, child_time) is contained if:
-    # parent_time >= start_time AND child_time <= end_time
-    # Note: The original code had the logic flipped: child_time <= end and parent_time >= start
-    # which is what is implemented here.
     counts = np.sum((start_end_b[:, :, 1] <= end_b) & (start_end_b[:, :, 0] >= start_b), axis=-1)
 
-    # Populate the lower and upper triangles of F with the counts
     F[i, j] = counts
     F[j, i] = counts
 
-    # Calculate W vector using the lower triangle indices (including diagonal)
     i, j = np.tril_indices(F.shape[0])
     W = s[j] - s[i + 1]
     
@@ -314,7 +270,6 @@ def tree_to_graph(tree, n = 200):
             g.remove_node(node)
             break
     
-    # include the sample nodes as the first n nodes
     sample_nodes = list(range(n))
     internal_nodes = sorted([u for u in g.nodes.keys() if u >= n], key = lambda u: tree.time(u))
     
@@ -348,6 +303,7 @@ def graph_to_tree(x, edges, offset = 0.01):
     Parameters:
         x (np.ndarray): Node feature matrix of shape (2n - 1, k). The first column must be node times.
         edges (array-like): Array of shape (E, 2) specifying edges (parent, child) in the tree.
+        offset (float, optional): Small time increment added to tied coalescent times to avoid zero-length edges in tskit (default: 0.01).
 
     Returns:
         tskit.Tree: A TSKit tree object constructed from the node and edge data.
@@ -358,7 +314,6 @@ def graph_to_tree(x, edges, offset = 0.01):
     x_ = x_[x_ != 0.]
     t_coal = np.sort(x_)
     
-    # push branch lengths by a small amount to avoid TSKit errors
     diff = np.diff(t_coal)
     ii = np.where(diff == 0.)[0]
     
@@ -367,7 +322,7 @@ def graph_to_tree(x, edges, offset = 0.01):
             t_coal[ii_ + 1] += offset
 
     tables = tskit.TableCollection(sequence_length = 1000)
-    node_table = tables.nodes  # set up an alias, for efficiency
+    node_table = tables.nodes
     for k in range(n_nodes):
         node_table.add_row(flags = tskit.NODE_IS_SAMPLE, population = 0, individual = k, time = 0.)
         
@@ -397,7 +352,9 @@ def distmat_to_tree(D, metric = 'euclidean', method = 'single', transform = None
 
     Parameters:
         D (np.ndarray): Either a condensed 1D distance matrix or a 2D array of observations.
-        metric (str): Distance metric to use for hierarchical clustering (default: 'euclidean').
+        metric (str, optional): Distance metric to use for hierarchical clustering (default: 'euclidean').
+        method (str, optional): Linkage method passed to `scipy.cluster.hierarchy.linkage` (default: 'single').
+        transform (Callable, optional): Optional function applied to linkage merge distances `Z[:, 2]` before tree construction (default: None).
 
     Returns:
         tskit.Tree: A binary coalescent tree reconstructed from the distance matrix.
@@ -410,7 +367,6 @@ def distmat_to_tree(D, metric = 'euclidean', method = 'single', transform = None
     if transform:
         Z[:,2] = transform(Z[:,2])
     
-    # parents
     ii = np.array(range(n, 2 * n - 1)).reshape(-1, 1)
     
     edges.extend(np.concatenate([ii, Z[:,0].reshape(-1, 1)], 1).astype(np.int32))
@@ -419,7 +375,6 @@ def distmat_to_tree(D, metric = 'euclidean', method = 'single', transform = None
     x = np.zeros((n, 1))
     x = np.concatenate([x, np.expand_dims(Z[:,-2], -1) / 2.])
     
-    # we use the distance divided by 2 as the branch length 
     return graph_to_tree(x, edges), Z
 
 def tree_to_distmat(tree, node_dict = None):
@@ -431,6 +386,7 @@ def tree_to_distmat(tree, node_dict = None):
 
     Parameters:
         tree (tskit.Tree): A binary coalescent tree with sample nodes.
+        node_dict (dict, optional): Optional mapping from sequential leaf indices `0..n-1` to actual node IDs in `tree` (default: None).
 
     Returns:
         np.ndarray: A 1D condensed distance matrix suitable for input to functions like `scipy.cluster.hierarchy.linkage`.
@@ -448,7 +404,6 @@ def tree_to_distmat(tree, node_dict = None):
     for ix, (i, j) in enumerate(itertools.combinations(leaf_nodes, 2)):
         D[ix] = tree.distance_between(i, j)
         
-    # condense the matrix and return
     return D
     
 def pad_sequences(sequences, max_length=None, padding_value=0):
@@ -540,7 +495,6 @@ def format_matrix(x, pos, pop_sizes, y = None,
             y0 = y[:s0,:]
             y1 = y[s0:s0 + s1,:]
         
-        # upsample to the number of individuals
         if s0 != n_ind:
             ii = np.random.choice(range(s0), n_ind)
             x0 = x0[ii,:]
@@ -587,7 +541,6 @@ def format_matrix(x, pos, pop_sizes, y = None,
                 
                 pos = np.pad(pos, (to_pad // 2 + 1, to_pad // 2))
     
-        # seriate population 1
         D = squareform(pdist(x0, metric = metric))
         D[np.isnan(D)] = 0.
         
@@ -629,7 +582,7 @@ def format_matrix(x, pos, pop_sizes, y = None,
                 pos = np.pad(pos, (to_pad // 2 + 1, to_pad // 2))
     
         
-    elif mode == 'seriate': # one population
+    elif mode == 'seriate':
         if x.shape[1] > n_sites:
             ii = np.random.choice(range(x.shape[1] - n_sites))
             
@@ -731,30 +684,20 @@ def seriate_ortools(data: np.ndarray, metric: str = 'euclidean', scale_factor: f
     if num_rows <= 2:
         return data.copy(), list(range(num_rows))
 
-    # 1. Compute the pairwise distance matrix using scipy
-    # squareform converts the condensed distance matrix returned by pdist into a 2D matrix
     dist_matrix = squareform(pdist(data, metric=metric))
 
-    # 2. Scale float distances to integers (required by OR-Tools)
     dist_matrix_int = (dist_matrix * scale_factor).astype(int).tolist()
 
-    # 3. Setup OR-Tools Routing Model
-    # We add 1 dummy node to convert the TSP cycle into a path problem.
     num_nodes = num_rows + 1
     dummy_node = num_rows
     
-    # Manager: (num_total_nodes, num_vehicles, start_node)
-    # We start and end at the dummy node.
     manager = pywrapcp.RoutingIndexManager(num_nodes, 1, dummy_node)
     routing = pywrapcp.RoutingModel(manager)
 
-    # 4. Define the distance callback
     def distance_callback(from_index, to_index):
-        # Convert routing variable indices to matrix node indices
         from_node = manager.IndexToNode(from_index)
         to_node = manager.IndexToNode(to_index)
         
-        # If moving to or from the dummy node, cost is 0
         if from_node == dummy_node or to_node == dummy_node:
             return 0
             
@@ -763,24 +706,20 @@ def seriate_ortools(data: np.ndarray, metric: str = 'euclidean', scale_factor: f
     transit_callback_index = routing.RegisterTransitCallback(distance_callback)
     routing.SetArcCostEvaluatorOfAllVehicles(transit_callback_index)
 
-    # 5. Set search parameters
     search_parameters = pywrapcp.DefaultRoutingSearchParameters()
     search_parameters.first_solution_strategy = (
         routing_enums_pb2.FirstSolutionStrategy.PATH_CHEAPEST_ARC
     )
-    # Optional: Enable local search to improve the initial solution
     search_parameters.local_search_metaheuristic = (
         routing_enums_pb2.LocalSearchMetaheuristic.GUIDED_LOCAL_SEARCH
     )
-    search_parameters.time_limit.seconds = 2  # Max time allowed for optimization
+    search_parameters.time_limit.seconds = 2
 
-    # 6. Solve the problem
     solution = routing.SolveWithParameters(search_parameters)
 
     if not solution:
         raise RuntimeError("OR-Tools could not find a solution for the given distance matrix.")
 
-    # 7. Extract the ordered path, ignoring the dummy node
     order = []
     index = routing.Start(0)
     while not routing.IsEnd(index):
@@ -789,7 +728,6 @@ def seriate_ortools(data: np.ndarray, metric: str = 'euclidean', scale_factor: f
             order.append(node_index)
         index = solution.Value(routing.NextVar(index))
 
-    # Return the reordered array and the index permutation
     return data[order], order
 
 def seriate_spectral(x, C): 
@@ -798,6 +736,7 @@ def seriate_spectral(x, C):
 
     Parameters:
         x (np.ndarray): Data matrix of shape (n_samples, n_features).
+        C (np.ndarray): Pairwise similarity/affinity matrix of shape (n_samples, n_samples) used to build the graph Laplacian.
 
     Returns:
         tuple:
@@ -828,26 +767,22 @@ def chamfer_distance_1d(set_a, set_b):
         float: The 1D Chamfer distance between set_a and set_b.
     """
 
-    # Ensure inputs are NumPy arrays
     set_a = np.asarray(set_a).flatten()
     set_b = np.asarray(set_b).flatten()
 
     if len(set_a) == 0 or len(set_b) == 0:
-        return 0.0  # Or handle as an error, depending on desired behavior
+        return 0.0
 
-    # Calculate distances from set_a to set_b
     dist_a_to_b = 0.0
     for point_a in set_a:
         min_dist = np.min(np.abs(point_a - set_b))
         dist_a_to_b += min_dist
 
-    # Calculate distances from set_b to set_a
     dist_b_to_a = 0.0
     for point_b in set_b:
         min_dist = np.min(np.abs(point_b - set_a))
         dist_b_to_a += min_dist
 
-    # The Chamfer distance is the sum of these two unidirectional distances
     chamfer_dist = (dist_a_to_b / len(set_a) + dist_b_to_a / len(set_b)) / 2.
     return chamfer_dist
 

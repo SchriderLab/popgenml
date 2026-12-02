@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 from prettytable import PrettyTable
 import matplotlib.pyplot as plt
 import numpy as np

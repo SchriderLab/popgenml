@@ -1,6 +1,5 @@
-# -*- coding: utf-8 -*-
 import numpy as np
-import ot  # POT library for Earth Mover's Distance
+import ot
 
 def extract_tree_distribution(tree, normalize=True):
     """
@@ -14,18 +13,13 @@ def extract_tree_distribution(tree, normalize=True):
     patterns = []
     weights = []
     
-    # Iterate over all nodes to calculate the branch length above them
     for u in tree.nodes():
         parent = tree.parent(u)
         
-        # tskit.NULL is -1. The root has no parent, so we skip it.
         if parent != -1:  
             branch_length = tree.time(parent) - tree.time(u)
             
-            # Only record branches with non-zero length
             if branch_length > 0:
-                # Get the sample IDs under this node.
-                # Converting to frozenset makes the clade hashable for dictionaries/sets
                 clade = frozenset(tree.samples(u))
                 
                 patterns.append(clade)
@@ -33,28 +27,54 @@ def extract_tree_distribution(tree, normalize=True):
                 
     weights = np.array(weights)
     
-    # Normalize weights so they represent a valid probability distribution
     if normalize and np.sum(weights) > 0:
         weights = weights / np.sum(weights)
         
     return patterns, weights
 
 
-# ==========================================
-# Ground Cost Metrics (Your Original Functions)
-# ==========================================
 def cost_hamming(s1, s2):
-    """Symmetric Difference: Size of clades not shared."""
+    """
+    Symmetric Difference: Size of clades not shared.
+
+    Args:
+        s1 (set or frozenset): First clade (set of sample leaf IDs).
+        s2 (set or frozenset): Second clade (set of sample leaf IDs).
+
+    Returns:
+        int: Number of elements in the symmetric difference of s1 and s2.
+    """
     return len(s1.symmetric_difference(s2))
 
 def cost_iou(s1, s2):
-    """Jaccard Distance: 1.0 - (Intersection over Union)."""
+    """
+    Jaccard Distance: 1.0 - (Intersection over Union).
+
+    Args:
+        s1 (set or frozenset): First clade (set of sample leaf IDs).
+        s2 (set or frozenset): Second clade (set of sample leaf IDs).
+
+    Returns:
+        float: Jaccard distance between s1 and s2.
+    """
     intersection = len(s1.intersection(s2))
     union = len(s1.union(s2))
     return 1.0 - (intersection / union)
 
 def emd_dist(p1, w1, p2, w2, metric_func):
-    """Computes Earth Mover's Distance using the provided ground metric."""
+    """
+    Computes Earth Mover's Distance using the provided ground metric.
+
+    Args:
+        p1 (Sequence[frozenset]): Clade patterns from the first distribution.
+        w1 (np.ndarray): Normalized weights corresponding to p1.
+        p2 (Sequence[frozenset]): Clade patterns from the second distribution.
+        w2 (np.ndarray): Normalized weights corresponding to p2.
+        metric_func (Callable): Pairwise ground distance function taking (s1, s2).
+
+    Returns:
+        float: Earth Mover's Distance between (p1, w1) and (p2, w2).
+    """
     C = np.zeros((len(p1), len(p2)))
     for i, s1 in enumerate(p1):
         for j, s2 in enumerate(p2):
@@ -62,7 +82,20 @@ def emd_dist(p1, w1, p2, w2, metric_func):
     return ot.emd2(w1, w2, C)
 
 def kl_dist(p1, w1, p2, w2, epsilon=1e-9, symmetric=True):
-    """Computes the (Symmetric) KL divergence between two site pattern distributions."""
+    """
+    Computes the (Symmetric) KL divergence between two site pattern distributions.
+
+    Args:
+        p1 (Sequence[frozenset]): Clade patterns from the first distribution.
+        w1 (np.ndarray): Weights corresponding to p1.
+        p2 (Sequence[frozenset]): Clade patterns from the second distribution.
+        w2 (np.ndarray): Weights corresponding to p2.
+        epsilon (float, optional): Additive smoothing constant to avoid log(0). Default is 1e-9.
+        symmetric (bool, optional): If True, returns the average of KL(P||Q) and KL(Q||P); otherwise KL(P||Q). Default is True.
+
+    Returns:
+        float: (Symmetric) Kullback-Leibler divergence.
+    """
     all_patterns = set(p1).union(set(p2))
     dict1 = dict(zip(p1, w1))
     dict2 = dict(zip(p2, w2))
@@ -85,13 +118,17 @@ def kl_dist(p1, w1, p2, w2, epsilon=1e-9, symmetric=True):
     return (kl_pq + kl_qp) / 2.0
 
 
-# ==========================================
-# TSKit Wrappers
-# ==========================================
 def tree_emd(tree1, tree2, metric="hamming"):
     """
     Computes Earth Mover's Distance between two tskit trees.
-    metric can be 'iou', 'hamming', or a custom function.
+
+    Args:
+        tree1 (tskit.Tree): First genealogical tree.
+        tree2 (tskit.Tree): Second genealogical tree.
+        metric (str or Callable, optional): Ground metric between clades; 'iou', 'hamming', or a custom callable. Default is 'hamming'.
+
+    Returns:
+        float: Earth Mover's Distance between the normalized clade distributions of tree1 and tree2.
     """
     p1, w1 = extract_tree_distribution(tree1, normalize=True)
     p2, w2 = extract_tree_distribution(tree2, normalize=True)
@@ -109,6 +146,15 @@ def tree_kl(tree1, tree2, epsilon=1e-9, symmetric=True):
     """
     Computes Symmetric KL Divergence of site pattern distributions 
     between two tskit trees.
+
+    Args:
+        tree1 (tskit.Tree): First genealogical tree.
+        tree2 (tskit.Tree): Second genealogical tree.
+        epsilon (float, optional): Additive smoothing constant to avoid log(0). Default is 1e-9.
+        symmetric (bool, optional): If True, computes the symmetric KL divergence. Default is True.
+
+    Returns:
+        float: (Symmetric) KL divergence between the clade distributions of tree1 and tree2.
     """
     p1, w1 = extract_tree_distribution(tree1, normalize=True)
     p2, w2 = extract_tree_distribution(tree2, normalize=True)

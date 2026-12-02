@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 from typing import Optional
 
 import numpy as np
@@ -9,7 +8,23 @@ from scipy.special import expit, logit
 from numpy.polynomial.chebyshev import chebval
 
 def precompute_kingman_lineages(n, tau_max=15.0, num_pts=1000):
-    """Precomputes the expected number of surviving lineages over coalescent time tau."""
+    """
+    Precomputes the expected number of surviving lineages over coalescent time tau.
+
+    Parameters
+    ----------
+    n : int
+        Initial number of sampled haploid lineages.
+    tau_max : float, default=15.0
+        Maximum coalescent time tau to integrate over.
+    num_pts : int, default=1000
+        Number of grid points for the cubic spline interpolation.
+
+    Returns
+    -------
+    scipy.interpolate.interp1d
+        Interpolating function mapping coalescent time tau to expected surviving lineages.
+    """
     tau_grid = np.linspace(0, tau_max, num_pts)
     
     def kingman_odes(tau, P):
@@ -91,11 +106,9 @@ class TargetedHistory:
         self.N_min = N_min
         self.N_max = N_max
         
-        # 1. Math Grid: Massive horizon to ensure the coalescent integral completes
         self.t_math = np.geomspace(1, T_max_math + 1, n_math_pts) - 1 
         self.x_math = 2.0 * (self.t_math / T_max_math) - 1.0
         
-        # 2. Simulation Grid: Coarser horizon for efficient msprime stepping
         self.t_sim = np.geomspace(1, T_max_sim + 1, n_sim_epochs) - 1
         
         self.ploidy = ploidy
@@ -107,7 +120,6 @@ class TargetedHistory:
         
         ret = self.sample_curve_()
         
-        # set the seed back to random
         np.random.seed(None)
         
         return ret
@@ -149,21 +161,17 @@ class TargetedHistory:
             squashed = expit(log_c + raw_log_shape)
             N_t = self.N_min + squashed * (self.N_max - self.N_min)
             
-            # Using 1.0 / (2.0 * N_t) assumes msprime uses ploidy=2 
             inv_2N = 1.0 / (self.ploidy * N_t)
             Lambda_t = cumulative_trapezoid(inv_2N, self.t_math, initial=0)
             
             expected_Ln = simpson(y=self.expected_A_func(Lambda_t), x=self.t_math)
             return expected_Ln - self.target_Ln
             
-        # Solve for the exact log-shift
         log_c_star = brentq(expected_Ln_error, -20.0, 20.0)
         
-        # Generate the mathematically complete curve
         squashed_final = expit(log_c_star + raw_log_shape)
         N_t_math = self.N_min + squashed_final * (self.N_max - self.N_min)
         
-        # Interpolate down to the fast simulation grid
         N_t_sim = np.interp(self.t_sim, self.t_math, N_t_math)
         
         return self.t_sim, N_t_sim
@@ -198,6 +206,11 @@ class ChebyshevHistory(TargetedHistory):
         r"""
         Sample a random Chebyshev trajectory and scale it to target specifications.
 
+        Parameters
+        ----------
+        seed : int, optional
+            Random seed for reproducible Chebyshev coefficient sampling.
+
         Returns
         -------
         t_sim : ndarray of shape (n_sim_epochs,)
@@ -205,7 +218,6 @@ class ChebyshevHistory(TargetedHistory):
         N_t_sim : ndarray of shape (n_sim_epochs,)
             Calibrated effective population sizes corresponding to `t_sim`.
         """
-        # Decaying variance limits aggressive high-frequency oscillations
         variances = np.array([self.volatility / (j + 1)**0.5 for j in range(self.num_coeffs)])
         
         if seed:
@@ -214,7 +226,6 @@ class ChebyshevHistory(TargetedHistory):
         coeffs = np.random.randn(self.num_coeffs) * variances
         np.random.seed(None)
         
-        # Evaluate on the massive math grid
         raw_log_shape = chebval(self.x_math, coeffs)
         
         return self._scale_and_bound(raw_log_shape)
@@ -259,17 +270,14 @@ class ExponentialHistory(TargetedHistory):
         N_t_sim : ndarray of shape (n_sim_epochs,)
             Calibrated effective population sizes corresponding to `t_sim`.
         """
-        # 1. Draw a random magnitude for the rate (log-uniform)
         if self.abs_r_min != self.abs_r_max:
             r_mag = np.exp(np.random.uniform(np.log(self.abs_r_min), np.log(self.abs_r_max)))
         else:
             r_mag = 0.
             
-        # 2. Randomly assign a positive (growth) or negative (decay) sign
         sign = np.random.choice([-1.0, 1.0])
         r = r_mag * sign
         
-        # 3. Looking backwards in time, the log-size scales linearly
         raw_log_shape = -r * self.t_math
         
         return self._scale_and_bound(raw_log_shape)
@@ -300,7 +308,6 @@ class PiecewiseConstantHistory(TargetedHistory):
         if num_epochs < 1:
             raise ValueError("num_epochs must be >= 1.")
         self.num_epochs = num_epochs
-        # Knot times default to the simulation horizon if not explicitly specified
         self.T_knot_max = self.t_sim[-1] if T_knot_max is None else float(T_knot_max)
 
     def sample_curve_(self):
@@ -319,30 +326,22 @@ class PiecewiseConstantHistory(TargetedHistory):
         N_t_sim : ndarray of shape (n_sim_epochs,)
             Calibrated effective population sizes corresponding to `t_sim`.
         """
-        # 1. Sample internal knot times uniformly across (0, T_knot_max)
         if self.num_epochs > 1:
             interior_knots = np.sort(
                 np.random.uniform(0.0, self.T_knot_max, size=self.num_epochs - 1)
             )
-            # Knot intervals: [0, k_1, k_2, ..., k_{E-1}, inf)
             knots = np.concatenate(([0.0], interior_knots, [np.inf]))
         else:
             knots = np.array([0.0, np.inf])
 
-        # 2. Sample epoch population levels uniformly in (N_min, N_max)
-        # Add small epsilon buffer to avoid infinite logit values at the exact boundaries
         eps = 1e-6
         N_levels = np.random.uniform(
             self.N_min + eps, self.N_max - eps, size=self.num_epochs
         )
 
-        # 3. Convert target population levels to unconstrained logit space:
-        #    squashed = (N_k - N_min) / (N_max - N_min) in (0, 1)
         normalized_levels = (N_levels - self.N_min) / (self.N_max - self.N_min)
         logit_levels = logit(normalized_levels)
 
-        # 4. Map the step values onto self.t_math
-        # np.digitize returns 1-based indices into knots
         epoch_idx = np.digitize(self.t_math, knots) - 1
         epoch_idx = np.clip(epoch_idx, 0, self.num_epochs - 1)
         raw_log_shape = logit_levels[epoch_idx]
@@ -393,9 +392,8 @@ def generate_polanski_kimmel_matrix(n):
     """
     W = np.zeros((n - 1, n - 1))
     
-    for i_idx, i in enumerate(range(1, n)):          # SFS bins i = 1, ..., n-1
-        for k_idx, k in enumerate(range(2, n + 1)):  # Epochs k = 2, ..., n
-            # The probability formula for coalescent topologies
+    for i_idx, i in enumerate(range(1, n)):
+        for k_idx, k in enumerate(range(2, n + 1)):
             if 2 <= k <= n - i + 1:
                 W[i_idx, k_idx] = k * (comb(n - i - 1, k - 2) / comb(n - 1, k - 1))
                 
@@ -406,7 +404,6 @@ class SFSTargetedHistory:
                  T_max=2e6, n_pts=1000, ploidy=1, num_coeffs=12, N_min=5000.0, N_max=1e7):
         
         self.target_sfs = np.array(target_sfs)
-        # Optional empirical variance of the total number of sites across genomic windows
         self.target_S_var = target_S_var 
         
         self.n_haps = n_haps
@@ -426,6 +423,16 @@ class SFSTargetedHistory:
     def forward_moments(self, coeffs):
         r"""
         Computes the Expected SFS, Full Covariance Matrix, E[S], and Var(S).
+
+        Parameters
+        ----------
+        coeffs : array_like
+            Model parameters defining the population size trajectory via `build_Nt`.
+
+        Returns
+        -------
+        tuple
+            (E_sfs, Cov_sfs, E_S, Var_S).
         """
         N_t_array = self.build_Nt(coeffs)
         N_func = interp1d(self.t_grid, N_t_array, bounds_error=False, 
@@ -451,11 +458,9 @@ class SFSTargetedHistory:
         idx += dim + dim**2
         Z_inf = final_state[idx : idx + dim**2].reshape((dim, dim))
         
-        # expected sfs
         E_sfs = self.mu_L * (self.W_matrix @ E_T[2:])
         E_L = E_sfs / self.mu_L
         
-        # 2. Covariance Matrix of Inter-coalescent Times
         Cov_T = np.zeros((self.n_haps - 1, self.n_haps - 1))
         for i_idx, i in enumerate(range(2, dim)):
             for j_idx, j in enumerate(range(2, dim)):
@@ -466,12 +471,10 @@ class SFSTargetedHistory:
                     E_Ti_Tj = Z_inf[i_max, j_min]
                 Cov_T[i_idx, j_idx] = E_Ti_Tj - (E_T[i] * E_T[j])
 
-        # 3. Project to Covariance of SFS
         Cov_L = self.W_matrix @ Cov_T @ self.W_matrix.T
         mutational_cov = np.diag(self.mu_L * E_L)
         Cov_sfs = mutational_cov + ((self.mu_L ** 2) * Cov_L)
         
-        # 4. Global Scalars for Anchoring
         E_S = np.sum(E_sfs)
         Var_S = np.sum(Cov_sfs)
         
@@ -481,12 +484,25 @@ class SFSTargetedHistory:
     def _composite_mvn_loss(self, coeffs, lambda_S=1.0, lambda_VarS=1.0, ridge_penalty=1e-6):
         r"""
         Composite Negative Log-Likelihood combining MVN shape with global anchors.
+
+        Parameters
+        ----------
+        coeffs : array_like
+            Model parameters defining the population size trajectory.
+        lambda_S : float, default=1.0
+            Weight on the total segregating sites E[S] anchor term.
+        lambda_VarS : float, default=1.0
+            Weight on the Var(S) anchor term (when `target_S_var` is provided).
+        ridge_penalty : float, default=1e-6
+            Diagonal jitter added to the covariance matrix for Cholesky stability.
+
+        Returns
+        -------
+        float
+            Composite loss value.
         """
         pred_mean, pred_cov, pred_E_S, pred_Var_S = self.forward_moments(coeffs)
         
-        # ==========================================
-        # Penalty 1: MVN Structural Covariance Loss
-        # ==========================================
         stable_cov = pred_cov + np.eye(self.n_haps - 1) * ridge_penalty
         delta = self.target_sfs - pred_mean
         
@@ -498,19 +514,11 @@ class SFSTargetedHistory:
         except scipy.linalg.LinAlgError:
             return 1e9
 
-        # ==========================================
-        # Penalty 2: Expected Total Sites E[S]
-        # ==========================================
         target_S = np.sum(self.target_sfs)
-        # Weighted by target_S to act like a Poisson log-likelihood variance term
         S_loss = lambda_S * ((target_S - pred_E_S)**2) / (2.0 * target_S)
 
-        # ==========================================
-        # Penalty 3: Variance of Total Sites Var(S)
-        # ==========================================
         Var_S_loss = 0.0
         if self.target_S_var is not None:
-            # Weighted by the target variance to normalize scale
             Var_S_loss = lambda_VarS * ((self.target_S_var - pred_Var_S)**2) / (2.0 * self.target_S_var)
 
         return mvn_loss + S_loss + Var_S_loss
@@ -552,7 +560,6 @@ class ChebyshevSFSHistory(SFSTargetedHistory):
         self.N_min = N_min
         self.N_max = N_max
         
-        # Map time grid [0, T_max] to Chebyshev domain [-1, 1]
         self.x_grid = 2.0 * (self.t_grid / self.T_max) - 1.0
 
     def build_Nt(self, coeffs):
@@ -574,10 +581,8 @@ class ChebyshevSFSHistory(SFSTargetedHistory):
         N_t : ndarray of shape (n_pts,)
             Bounded population sizes along `self.t_grid`.
         """
-        # 1. Evaluate the Chebyshev polynomial across the mapped grid
         raw_log_shape = chebval(self.x_grid, coeffs)
         
-        # 2. Squash and bound
         squashed = expit(raw_log_shape)
         N_t = self.N_min + squashed * (self.N_max - self.N_min)
         
@@ -637,10 +642,8 @@ class ExponentialSFSHistory(SFSTargetedHistory):
         """
         log_c, r = coeffs
         
-        # Linear in log-space looking backwards
         raw_log_shape = log_c - r * self.t_grid
         
-        # Squash and bound
         squashed = expit(raw_log_shape)
         N_t = self.N_min + squashed * (self.N_max - self.N_min)
         

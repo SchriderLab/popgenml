@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 import torch.nn as nn
 import numpy as np
 
@@ -34,8 +33,6 @@ import math
 from torch_sparse import SparseTensor, set_diag
 from torch.nn.utils.rnn import pad_sequence, pack_padded_sequence
 
-# not sure what I patched here...
-# I'm assuming it was something...
 class Linear(torch.nn.Module):
     r"""Applies a linear tranformation to the incoming data
     .. math::
@@ -280,8 +277,6 @@ class GATConv(MessagePassing):
         
         self.norm = MessageNorm(True)
 
-        # In case we are operating in bipartite graphs, we apply separate
-        # transformations 'lin_src' and 'lin_dst' to source and target nodes:
         if isinstance(in_channels, int):
             self.lin_src = Linear(in_channels, heads * out_channels,
                                   bias=False, weight_initializer='glorot')
@@ -292,7 +287,6 @@ class GATConv(MessagePassing):
             self.lin_dst = Linear(in_channels[1], heads * out_channels, False,
                                   weight_initializer='glorot')
 
-        # The learnable parameters to compute attention coefficients:
         self.att_src = Parameter(torch.Tensor(1, heads, out_channels))
         self.att_dst = Parameter(torch.Tensor(1, heads, out_channels))
 
@@ -327,33 +321,24 @@ class GATConv(MessagePassing):
     def forward(self, x: Union[Tensor, OptPairTensor], edge_index: Adj,
                 edge_attr: OptTensor = None, size: Size = None,
                 return_attention_weights=None):
-        # type: (Union[Tensor, OptPairTensor], Tensor, OptTensor, Size, NoneType) -> Tensor  # noqa
-        # type: (Union[Tensor, OptPairTensor], SparseTensor, OptTensor, Size, NoneType) -> Tensor  # noqa
-        # type: (Union[Tensor, OptPairTensor], Tensor, OptTensor, Size, bool) -> Tuple[Tensor, Tuple[Tensor, Tensor]]  # noqa
-        # type: (Union[Tensor, OptPairTensor], SparseTensor, OptTensor, Size, bool) -> Tuple[Tensor, SparseTensor]  # noqa
         r"""
         Args:
+            x (Tensor or OptPairTensor): Node feature matrix of shape `(N, in_channels)` or a tuple of source/target node feature matrices.
+            edge_index (Adj): Graph connectivity in COO format or as a `SparseTensor`.
+            edge_attr (OptTensor, optional): Edge feature matrix of shape `(E, edge_dim)`. (default: :obj:`None`)
+            size (Size, optional): Size `(N_src, N_dst)` of the bipartite assignment matrix. (default: :obj:`None`)
             return_attention_weights (bool, optional): If set to :obj:`True`,
                 will additionally return the tuple
                 :obj:`(edge_index, attention_weights)`, holding the computed
                 attention weights for each edge. (default: :obj:`None`)
         """
-        # NOTE: attention weights will be returned whenever
-        # `return_attention_weights` is set to a value, regardless of its
-        # actual value (might be `True` or `False`). This is a current somewhat
-        # hacky workaround to allow for TorchScript support via the
-        # `torch.jit._overload` decorator, as we can only change the output
-        # arguments conditioned on type (`None` or `bool`), not based on its
-        # actual value.
 
         H, C = self.heads, self.out_channels
 
-        # We first transform the input node features. If a tuple is passed, we
-        # transform source and target node features via separate weights:
         if isinstance(x, Tensor):
             assert x.dim() == 2, "Static graphs not supported in 'GATConv'"
             x_src = x_dst = self.lin_src(x).view(-1, H, C)
-        else:  # Tuple of source and target node features:
+        else:
             x_src, x_dst = x
             assert x_src.dim() == 2, "Static graphs not supported in 'GATConv'"
             x_src = self.lin_src(x_src).view(-1, H, C)
@@ -362,16 +347,12 @@ class GATConv(MessagePassing):
 
         x = (x_src, x_dst)
 
-        # Next, we compute node-level attention coefficients, both for source
-        # and target nodes (if present):
         alpha_src = (x_src * self.att_src).sum(dim=-1)
         alpha_dst = None if x_dst is None else (x_dst * self.att_dst).sum(-1)
         alpha = (alpha_src, alpha_dst)
 
         if self.add_self_loops:
             if isinstance(edge_index, Tensor):
-                # We only want to add self-loops for nodes that appear both as
-                # source and target nodes:
                 num_nodes = x_src.size(0)
                 if x_dst is not None:
                     num_nodes = min(num_nodes, x_dst.size(0))
@@ -390,10 +371,8 @@ class GATConv(MessagePassing):
                         "simultaneously is currently not yet supported for "
                         "'edge_index' in a 'SparseTensor' form")
 
-        # edge_updater_type: (alpha: OptPairTensor, edge_attr: OptTensor)
         alpha = self.edge_updater(edge_index, alpha=alpha, edge_attr=edge_attr)
 
-        # propagate_type: (x: OptPairTensor, alpha: Tensor)
         out = self.propagate(edge_index, x=x, alpha=alpha, size=size)
 
         if self.concat:
@@ -415,8 +394,6 @@ class GATConv(MessagePassing):
     def edge_update(self, alpha_j: Tensor, alpha_i: OptTensor,
                     edge_attr: OptTensor, index: Tensor, ptr: OptTensor,
                     size_i: Optional[int]) -> Tensor:
-        # Given edge-level attention coefficients for source and target nodes,
-        # we simply need to sum them up to "emulate" concatenation:
         alpha = alpha_j if alpha_i is None else alpha_j + alpha_i
 
         if edge_attr is not None and self.lin_edge is not None:
@@ -617,12 +594,11 @@ class GATv2Conv(MessagePassing):
     def forward(self, x: Union[Tensor, PairTensor], edge_index: Adj,
                 edge_attr: OptTensor = None,
                 return_attention_weights: bool = None):
-        # type: (Union[Tensor, PairTensor], Tensor, OptTensor, NoneType) -> Tensor  # noqa
-        # type: (Union[Tensor, PairTensor], SparseTensor, OptTensor, NoneType) -> Tensor  # noqa
-        # type: (Union[Tensor, PairTensor], Tensor, OptTensor, bool) -> Tuple[Tensor, Tuple[Tensor, Tensor]]  # noqa
-        # type: (Union[Tensor, PairTensor], SparseTensor, OptTensor, bool) -> Tuple[Tensor, SparseTensor]  # noqa
         r"""
         Args:
+            x (Tensor or PairTensor): Node feature matrix of shape `(N, in_channels)` or a tuple of source/target node feature matrices.
+            edge_index (Adj): Graph connectivity in COO format or as a `SparseTensor`.
+            edge_attr (OptTensor, optional): Edge feature matrix of shape `(E, edge_dim)`. (default: :obj:`None`)
             return_attention_weights (bool, optional): If set to :obj:`True`,
                 will additionally return the tuple
                 :obj:`(edge_index, attention_weights)`, holding the computed
@@ -668,7 +644,6 @@ class GATv2Conv(MessagePassing):
                         "simultaneously is currently not yet supported for "
                         "'edge_index' in a 'SparseTensor' form")
 
-        # propagate_type: (x: PairTensor, edge_attr: OptTensor)
         out = self.propagate(edge_index, x=(x_l, x_r), edge_attr=edge_attr,
                              size=None)
 
@@ -808,7 +783,6 @@ class GATSeqClassifier(nn.Module):
         
         self.use_conv = use_conv
         if self.use_conv:
-            # 1d convolution over graph features to cat to MLP layer
             self.conv = Res1dBlock(hidden_size * num_gru_layers + info_dim, conv_dim, conv_k)
             
         """
@@ -818,7 +792,6 @@ class GATSeqClassifier(nn.Module):
             
         self.final_gat = GATv2Conv(gcn_dim, gcn_dim)
         """  
-        # we'll give it mean, max, min, std of GCN features per graph
         if not self.skip_info:
             self.gru = nn.GRU(hidden_size * num_gru_layers + info_dim, hidden_size, num_layers = num_gru_layers, batch_first = True, bidirectional = False)
         else:
@@ -856,7 +829,6 @@ class GATSeqClassifier(nn.Module):
 
         
     def forward(self, x0, edge_index, batch, x1, x2, return_features = False):
-        #n_batch = x0.shape[0] // self.L // self.n_nodes
         n_batch = x1.shape[0]
         
         x = torch.cat([self.embedding(x0), x0], dim = -1)

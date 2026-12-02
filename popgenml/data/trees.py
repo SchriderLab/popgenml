@@ -27,37 +27,28 @@ def extract_standardized_trees(
         Tuple[List[tskit.Tree], List[int]]: A tuple containing the list of standardized 
         tskit.Tree objects and a list of the number of sites (SNPs) for each tree.
     """
-    # Downsample the tree sequence if a subset of samples is requested
     if samples_to_keep is not None:
-        # This correctly prunes the topology and re-indexes the remaining samples 0 to k-1.
-        # By default, it also filters out sites that are no longer polymorphic in the subset.
         ts = ts.simplify(samples=samples_to_keep)
         
     trees = []
     snps = []
     
     for tree in ts.trees():
-        # Record the number of SNPs (sites) on this specific marginal tree
         snps.append(tree.num_sites)
         
-        # Initialize a new table collection for this single tree's span
         tables = tskit.TableCollection(sequence_length=tree.span)
         old_to_new = {}
         
-        # 1. Add samples (leaves) first so they get IDs 0 to n-1
         samples = list(tree.samples())
         for u in samples:
             old_to_new[u] = tables.nodes.add_row(time=tree.time(u), flags=tskit.NODE_IS_SAMPLE)
             
-        # 2. Get all internal (non-sample) nodes and sort them by coalescent time
         internal_nodes = [u for u in tree.nodes() if not tree.is_sample(u)]
         internal_nodes.sort(key=lambda u: tree.time(u))
         
-        # Add internal nodes to tables, which automatically assigns them ascending IDs (n, n+1, ...)
         for u in internal_nodes:
             old_to_new[u] = tables.nodes.add_row(time=tree.time(u))
             
-        # 3. Reconstruct the edges using the new node IDs
         for u in tree.nodes():
             for c in tree.children(u):
                 tables.edges.add_row(
@@ -67,7 +58,6 @@ def extract_standardized_trees(
                     child=old_to_new[c]
                 )
                 
-        # 4. Sort tables and generate the new standardized tree
         tables.sort()
         new_ts = tables.tree_sequence()
         trees.append(new_ts.first())
@@ -93,8 +83,6 @@ class PGTreeSequence:
         self.total_snps = sum(self.snps)
         self._tree_bytes = []
         
-        # Compress each tree sequence into raw bytes using pickle.
-        # This bypasses the C-level fileno requirement and safely stores it in RAM.
         for t in trees:
             self._tree_bytes.append(pickle.dumps(t.tree_sequence))
             
@@ -169,6 +157,15 @@ class PGTreeSequence:
         """
         Build a PGTreeSequence from a list of single-tree tskit.TreeSequence objects
         (e.g., serialized from DiscoalSimulator) and their genomic intervals.
+
+        Args:
+            ts_list (List[tskit.TreeSequence]): List of single-tree tskit TreeSequence objects.
+            intervals (np.ndarray): Array of shape (n_trees, 2) giving [start, end) BP intervals for each tree.
+            samples_to_keep (List[int], optional): Sample node IDs to retain via `ts.simplify()`. Default is None.
+            positions (np.ndarray, optional): Physical BP positions of segregating sites to assign to tree intervals.
+
+        Returns:
+            PGTreeSequence: Standardized tree sequence with SNP counts per retained tree.
         """
         if len(ts_list) == 0 or positions is None or len(positions) == 0:
             return cls(trees=[], snps=[])
@@ -177,8 +174,6 @@ class PGTreeSequence:
         starts = intervals_arr[:, 0]
         valid_positions = np.sort(np.asarray(positions, dtype=np.float64))
 
-        # Assign every SNP to its interval via binary search on interval starts
-        # so rounding at interval boundaries never drops or double-counts a site.
         idx = np.clip(np.searchsorted(starts, valid_positions, side="right") - 1, 0, len(ts_list) - 1)
         counts = np.bincount(idx, minlength=len(ts_list))
 
@@ -228,6 +223,9 @@ class PGTreeSequence:
     def save(self, filepath: str) -> None:
         """
         Saves the raw bytes instead of Newick to preserve internal node IDs.
+
+        Args:
+            filepath (str): Output `.npz` path where serialized tree bytes and SNP counts are saved.
         """
         packed_bytes = np.array(self._tree_bytes, dtype=object)
         snps_array = np.array(self.snps, dtype=np.int32)
@@ -239,7 +237,6 @@ class PGTreeSequence:
         snps = data['snps'].tolist()
         tree_bytes = data['tree_bytes'].tolist()
         
-        # Bypass __init__ to avoid redundant byte re-serialization
         inst = cls.__new__(cls)
         inst.snps = snps
         inst.total_snps = sum(snps)
@@ -271,7 +268,6 @@ class PGTreeSequence:
         prev_dist = 0.0
         
         for t1, t2 in zip(self._iter_site_trees(), other._iter_site_trees()):
-            # Only compute the metric if one of the tree topologies advanced
             if t1 is not prev_t1 or t2 is not prev_t2:
                 prev_dist = t1.rf_distance(t2)
                 prev_t1, prev_t2 = t1, t2
@@ -334,7 +330,6 @@ class PGTreeSequence:
         if len(bp2) == 0: bp2 = np.array([0, self.total_snps])
             
         def directed_chamfer(a, b):
-            # O(N log N) nearest neighbor search replacing the O(N^2) memory matrix
             idx = np.searchsorted(b, a)
             idx_left = np.clip(idx - 1, 0, len(b) - 1)
             idx_right = np.clip(idx, 0, len(b) - 1)
