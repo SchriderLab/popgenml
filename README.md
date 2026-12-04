@@ -56,3 +56,28 @@ chmod +x setup.sh
 ./setup.sh
 ```
 
+### Docker
+
+A [Dockerfile](Dockerfile) and [docker-compose.yml](docker-compose.yml) are provided to build a self-contained environment with Python 3.10, PyTorch, PyTorch Geometric, the Rust `pgml` extension, `popgenml`, and all external binaries (`SLiM`, `Relate`, `SINGER`, and `discoal`).
+
+```bash
+# Build GPU image (default: CUDA 12.4)
+docker build -t popgenml:latest .
+
+# Or build a CPU-only image
+docker build -t popgenml:cpu \
+  --build-arg BASE_IMAGE=ubuntu:22.04 \
+  --build-arg TORCH_CUDA=cpu .
+
+# Run an interactive shell with GPU access
+docker run --rm -it --gpus all -v "$(pwd):/workspace/popgenml" popgenml:latest
+
+# Or launch JupyterLab (http://localhost:8888) for the tutorials
+docker compose up jupyter
+```
+
+Optional build arguments:
+* `INSTALL_SLIM=0`, `INSTALL_RELATE=0`, `INSTALL_SINGER=0`: skip compiling/installing specific external tools.
+* `TORCH_VERSION` / `TORCH_CUDA`: override the PyTorch version or CUDA wheel index (default `2.5.1` / `cu124`).
+
+
