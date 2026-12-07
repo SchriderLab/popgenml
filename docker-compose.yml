@@ -1,0 +1,47 @@
+services:
+  popgenml:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        # Override for CPU-only build:
+        # BASE_IMAGE: ubuntu:22.04
+        # TORCH_CUDA: cpu
+        BASE_IMAGE: nvidia/cuda:12.4.1-devel-ubuntu22.04
+        TORCH_VERSION: "2.5.1"
+        TORCH_CUDA: cu124
+    image: popgenml:latest
+    working_dir: /workspace/popgenml
+    volumes:
+      - .:/workspace/popgenml
+    stdin_open: true
+    tty: true
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  jupyter:
+    image: popgenml:latest
+    working_dir: /workspace/popgenml
+    volumes:
+      - .:/workspace/popgenml
+    ports:
+      - "8888:8888"
+    command: >
+      jupyter lab
+      --ip=0.0.0.0
+      --port=8888
+      --no-browser
+      --allow-root
+      --NotebookApp.token=''
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

@@ -1,6 +1,6 @@
 [build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
+requires = ["maturin>=1.4,<2.0"]
+build-backend = "maturin"
 
 [project]
 name = "popgenml"
@@ -15,3 +15,9 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Operating System :: OS Independent",
 ]
+
+[tool.maturin]
+manifest-path = "pgml/Cargo.toml"
+python-source = "."
+module-name = "popgenml.pgml"
+include = ["popgenml/slim/*"]

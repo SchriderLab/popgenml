@@ -38,7 +38,7 @@ To run simulations and inference routines utilizing SLiM, Relate, and SINGER, yo
 
 We recommend installing through Anaconda (https://www.anaconda.com/docs/getting-started/anaconda/install/linux-install).
 
-First, ensure you have standard C++ build tools installed on your system. For Debian/Ubuntu:
+First, ensure you have standard C++ build tools and Rust (`cargo`, via [rustup.rs](https://rustup.rs/), needed to compile the bundled `popgenml.pgml` extension) installed on your system. For Debian/Ubuntu:
 
 ```bash
 sudo apt-get update

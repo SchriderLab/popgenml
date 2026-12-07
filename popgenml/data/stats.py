@@ -64,7 +64,7 @@ def tajimas_d(x, pos, ploidy = 2):
     Returns:
         float: Tajima's D statistic for the region.
     """
-    g = allel.HaplotypeArray(x.astype(np.uint8)).to_genotypes(ploidy = ploidy)
+    g = allel.HaplotypeArray(x.T.astype(np.uint8)).to_genotypes(ploidy = ploidy)
     
     ac = g.count_alleles()
     return allel.tajima_d(ac, pos=pos)
@@ -80,12 +80,12 @@ def ld_stats(x, ploidy = 2):
     Returns:
         np.ndarray: Array of shape (2,) containing [mean_r, std_r] of pairwise LD values.
     """
-    g = allel.HaplotypeArray(x.astype(np.uint8)).to_genotypes(ploidy = ploidy)
+    g = allel.HaplotypeArray(x.T.astype(np.uint8)).to_genotypes(ploidy = ploidy)
 
     gn = g.to_n_alt(fill=-1)
     r = allel.rogers_huff_r(gn)
     
-    return np.array([r.mean(), r.std()])
+    return np.array([np.nanmean(r), np.nanstd(r)])
 
 def het_diversity(x, ploidy = 2):
     """
@@ -98,11 +98,11 @@ def het_diversity(x, ploidy = 2):
     Returns:
         np.ndarray: Array of shape (2,) containing [mean_heterozygosity, std_heterozygosity].
     """
-    g = allel.HaplotypeArray(x.astype(np.uint8)).to_genotypes(ploidy = ploidy)
+    g = allel.HaplotypeArray(x.T.astype(np.uint8)).to_genotypes(ploidy = ploidy)
 
     r = allel.heterozygosity_observed(g)
     
-    return np.array([r.mean(), r.std()])
+    return np.array([np.nanmean(r), np.nanstd(r)])
 
 if __name__ == '__main__':
     x = np.random.choice([0., 1.], size = (40, 1000))

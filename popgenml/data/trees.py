@@ -100,24 +100,18 @@ class PGTreeSequence:
         if samples_to_keep is not None:
             ts = ts.simplify(samples=samples_to_keep)
 
-        valid_positions = positions
-            
-        valid_positions = np.array(sorted(valid_positions), dtype = np.int32)
-        
-        snps = []
-        is_first = True
-        
-        for tree in ts.trees():
-            left, right = tree.interval
-            is_last_tree = (right == ts.sequence_length)
-
-            
-            in_interval = (valid_positions >= left) & (
-                (valid_positions <= right) if is_last_tree else (valid_positions < right)
-            )
-            snps.append(int(np.sum(in_interval)))
-            
-            is_first = False
+        if positions is None:
+            snps = [tree.num_sites for tree in ts.trees()]
+        else:
+            valid_positions = np.array(sorted(positions), dtype=np.int32)
+            snps = []
+            for tree in ts.trees():
+                left, right = tree.interval
+                is_last_tree = (right == ts.sequence_length)
+                in_interval = (valid_positions >= left) & (
+                    (valid_positions <= right) if is_last_tree else (valid_positions < right)
+                )
+                snps.append(int(np.sum(in_interval)))
                         
         def generate_standardized_trees():
             for tree in ts.trees():

@@ -53,11 +53,18 @@ else
 fi
 
 echo "=== 5. Installing Package and Requirements ==="
+if ! command -v cargo &> /dev/null; then
+    echo "Error: Rust (cargo) could not be found. Install it from https://rustup.rs/ before running setup.sh."
+    exit 1
+fi
+
 if [ -f "requirements.txt" ]; then
     pip install -r requirements.txt
 fi
 
-# Install the package itself (using pip install -e . is preferred over python setup.py install for modern builds)
-pip install -e .
+pip install maturin
+
+# Install popgenml along with its bundled Rust extension (popgenml.pgml)
+pip install --no-build-isolation -e .
 
 echo "=== Setup Complete! ==="

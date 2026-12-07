@@ -1,0 +1,15 @@
+.git
+.gitignore
+__pycache__
+*.pyc
+*.pyo
+*.egg-info
+build/
+dist/
+pgml/target/
+docs/_build/
+.ipynb_checkpoints/
+*.lmdb
+*.csv
+*.png
+*.pdf
