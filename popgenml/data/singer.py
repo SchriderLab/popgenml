@@ -148,6 +148,8 @@ def singer(
 
         write_vcf(alignment, positions, L, temp_vcf_path)
 
+        skip_burnin = max(0, n_iters - num_samples)
+
         singer_command = [
             singer_executable,
             "-m", str(mutation_rate),
@@ -160,18 +162,27 @@ def singer(
             "-Ne", str(n_est),
             "-end", str(L),
         ]
+        if skip_burnin > 0:
+            singer_command.extend(["-skip_burnin", str(skip_burnin)])
 
         try:
             subprocess.run(singer_command, check=True, capture_output=True)
 
             node_pattern = f"{run_prefix}_nodes_*.txt"
-            num_nodes = len(glob.glob(node_pattern))
+            node_files = glob.glob(node_pattern)
 
-            if num_nodes == 0:
+            if not node_files:
                 logging.warning("Singer produced no node files.")
                 return
 
-            start_idx = max(0, num_nodes - num_samples)
+            node_indices = sorted(
+                int(re.search(r"_nodes_(\d+)\.txt$", p).group(1))
+                for p in node_files
+                if re.search(r"_nodes_(\d+)\.txt$", p)
+            )
+            kept_indices = node_indices[-num_samples:]
+            start_idx = kept_indices[0]
+            end_idx = kept_indices[-1] + 1
 
             converter_command = [
                 sys.executable,
@@ -179,7 +190,7 @@ def singer(
                 "-input", run_prefix,
                 "-output", run_prefix,
                 "-start", str(start_idx),
-                "-end", str(num_nodes),
+                "-end", str(end_idx),
             ]
 
             subprocess.run(converter_command, check=True, capture_output=True)

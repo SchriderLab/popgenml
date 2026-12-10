@@ -66,11 +66,12 @@ RUN if [ "${INSTALL_RELATE}" = "1" ]; then \
     fi
 
 RUN if [ "${INSTALL_SINGER}" = "1" ]; then \
-        git clone --depth 1 https://github.com/popgenmethods/SINGER.git \
-        && RELEASE_DIR="/opt/popgen_src/SINGER/releases/singer-0.1.9-beta-linux-x86_64" \
-        && chmod +x "${RELEASE_DIR}"/* \
-        && cp -a "${RELEASE_DIR}"/* /usr/local/bin/ \
-        && rm -rf /opt/popgen_src/SINGER; \
+        git clone --depth 1 https://github.com/kilmoretrout/SINGER.git \
+        && cd /opt/popgen_src/SINGER/SINGER/SINGER \
+        && g++ -std=c++17 -O3 -DNDEBUG -ffp-contract=off -flto=auto *.cpp -o singer \
+        && chmod +x singer singer_master convert_to_tskit \
+        && cp -a singer singer_master convert_to_tskit index_vcf.py merge_ARG.py /usr/local/bin/ \
+        && cd /opt/popgen_src && rm -rf SINGER; \
     fi
 
 # -----------------------------------------------------------------------------

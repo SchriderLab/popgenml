@@ -75,35 +75,35 @@ done
 echo "Relate successfully installed."
 
 
-# --- 3. Install SINGER (popgenmethods) ---
-# --- 3. Install SINGER (popgenmethods) ---
+# --- 3. Install SINGER (optimized fork: kilmoretrout/SINGER) ---
 echo ""
 echo "[3/3] Installing SINGER..."
 cd "$SRC_DIR"
 
 if [ ! -d "SINGER" ]; then
-    git clone https://github.com/popgenmethods/SINGER.git
+    git clone --depth 1 https://github.com/kilmoretrout/SINGER.git
 else
     echo "SINGER directory already exists. Pulling latest..."
     cd SINGER && git pull && cd ..
 fi
 
-# SINGER binaries are pre-compiled in the repository's releases folder
-RELEASE_DIR="$SRC_DIR/SINGER/releases/singer-0.1.9-beta-linux-x86_64"
+SINGER_SRC_DIR="$SRC_DIR/SINGER/SINGER/SINGER"
+if [ -d "$SINGER_SRC_DIR" ]; then
+    echo "Compiling SINGER from source..."
+    cd "$SINGER_SRC_DIR"
+    g++ -std=c++17 -O3 -DNDEBUG -march=native -ffp-contract=off -flto=auto *.cpp -o singer
+    chmod +x singer singer_master convert_to_tskit
 
-echo "Symlinking SINGER binaries from releases to $BIN_DIR..."
-if [ -d "$RELEASE_DIR" ]; then
-    # Force executable permissions on all files in the release directory
-    chmod +x "$RELEASE_DIR"/*
-
-    for exe in "$RELEASE_DIR"/*; do
-        if [ -f "$exe" ] && [ -x "$exe" ]; then
-            ln -sf "$exe" "$BIN_DIR/"
+    echo "Symlinking SINGER binaries to $BIN_DIR..."
+    for exe in singer singer_master convert_to_tskit index_vcf.py merge_ARG.py; do
+        if [ -f "$SINGER_SRC_DIR/$exe" ]; then
+            ln -sf "$SINGER_SRC_DIR/$exe" "$BIN_DIR/$exe"
         fi
     done
     echo "SINGER successfully installed."
 else
-    echo "Error: SINGER release directory not found at $RELEASE_DIR"
+    echo "Error: SINGER source directory not found at $SINGER_SRC_DIR"
+    exit 1
 fi
 
 
@@ -122,5 +122,5 @@ else
     echo "# Added by popgen tools install script" >> "$BASHRC"
     echo "export PATH=\"$BIN_DIR:\$PATH\"" >> "$BASHRC"
     
-    source ~/.baschrc
+    source "$BASHRC"
 fi
