@@ -101,20 +101,25 @@ class PGTreeSequence:
             ts = ts.simplify(samples=samples_to_keep)
 
         if positions is None:
-            snps = [tree.num_sites for tree in ts.trees()]
+            raw_snps = [tree.num_sites for tree in ts.trees()]
         else:
             valid_positions = np.array(sorted(positions), dtype=np.int32)
-            snps = []
+            raw_snps = []
             for tree in ts.trees():
                 left, right = tree.interval
                 is_last_tree = (right == ts.sequence_length)
                 in_interval = (valid_positions >= left) & (
                     (valid_positions <= right) if is_last_tree else (valid_positions < right)
                 )
-                snps.append(int(np.sum(in_interval)))
+                raw_snps.append(int(np.sum(in_interval)))
+
+        kept_mask = [c > 0 for c in raw_snps]
+        snps = [c for c in raw_snps if c > 0]
                         
         def generate_standardized_trees():
-            for tree in ts.trees():
+            for tree, keep in zip(ts.trees(), kept_mask):
+                if not keep:
+                    continue
                 tables = tskit.TableCollection(sequence_length=tree.span)
                 old_to_new = {}
                 

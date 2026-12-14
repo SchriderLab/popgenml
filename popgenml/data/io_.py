@@ -104,7 +104,7 @@ def append_to_ms(ofile, X, sites, params = None):
     ofile.write(header)
     n_segsites = X.shape[1]
     ofile.write('segsites: {}\n'.format(n_segsites))
-    pos_line = 'positions: ' + ' '.join(['{0:08f}'.format(u) for u in sites]) + '\n'
+    pos_line = 'positions: ' + ' '.join(['{0:.10f}'.format(u) for u in sites]) + '\n'
     ofile.write(pos_line)
     
     for x in X:
@@ -128,7 +128,7 @@ def write_to_ms(ofile, X, sites, params = None):
     ofile.write(header)
     n_segsites = X.shape[1]
     ofile.write('segsites: {}\n'.format(n_segsites))
-    pos_line = 'positions: ' + ' '.join(['{0:08f}'.format(u) for u in sites]) + '\n'
+    pos_line = 'positions: ' + ' '.join(['{0:.10f}'.format(u) for u in sites]) + '\n'
     ofile.write(pos_line)
     
     for x in X:

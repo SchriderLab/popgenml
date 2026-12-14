@@ -50,21 +50,14 @@ def main():
 
         seq_matrix = [list(site_chars) for site_chars in zip(*seq_lines)]
 
-        pos_counts = {}
+        dedup_pos = []
+        prev_p = None
         for p in pos:
-            pos_counts[p] = pos_counts.get(p, 0) + 1
-
-        dup_pos = {p for p, count in pos_counts.items() if count > 1}
-
-        if dup_pos:
-            filtered_pos = []
-            filtered_seq = []
-            for p, seq_row in zip(pos, seq_matrix):
-                if p not in dup_pos:
-                    filtered_pos.append(p)
-                    filtered_seq.append(seq_row)
-            pos = filtered_pos
-            seq_matrix = filtered_seq
+            if prev_p is not None and p <= prev_p:
+                p = prev_p + 1
+            dedup_pos.append(p)
+            prev_p = p
+        pos = dedup_pos
 
         if len(pos) == 0:
             print("No segsites\nBP have to be integers! (Use third argument)")

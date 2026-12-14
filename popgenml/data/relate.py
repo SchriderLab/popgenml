@@ -1,5 +1,7 @@
 
 import os
+import logging
+import subprocess
 import tempfile
 from .io_ import write_to_ms
 from .trees import PGTreeSequence
@@ -12,6 +14,7 @@ from skbio.tree import TreeNode
 import importlib.resources
 
 RELATE_PATH = 'Relate'
+RELATE_COAL_PATH = 'RelateCoalescentRate'
 
 rscript_path = str(importlib.resources.files('popgenml').joinpath('scripts', 'ms2haps.py'))
 
@@ -450,12 +453,13 @@ def get_haps_positions(filename):
     return positions
 
 def relate(X, sites, n_samples, mu, r, L, N = None, diploid = False, verbose = False,
-           return_graph = False, odir = None):
+           return_graph = False, odir = None, estimate_pop_size = True, popsize_iters = 5):
     r"""
     Run RELATE (a genealogy-based inference method) on simulated or empirical binary haplotype data.
 
     This function writes the input data in `ms` format, constructs a genetic map, executes the RELATE
-    command-line pipeline, and parses the output to return a tree sequence object.
+    command-line pipeline, optionally runs iterative population-size estimation and branch-length
+    re-estimation via `RelateCoalescentRate`, and parses the output to return a tree sequence object.
 
     Parameters:
         X (np.ndarray): Binary haplotype array of shape (n_individuals, n_sites).
@@ -469,6 +473,8 @@ def relate(X, sites, n_samples, mu, r, L, N = None, diploid = False, verbose = F
         verbose (bool, optional): Whether to print RELATE's output to the terminal (default is False).
         return_graph (bool, optional): Placeholder (not currently used) for returning inferred ARG.
         odir (str, optional): Path to an output directory to save RELATE files. If None, a temporary directory is used and cleaned up automatically. WARNING: specified odir will be cleared for write
+        estimate_pop_size (bool, optional): Whether to run iterative `RelateCoalescentRate` population size estimation and branch-length re-estimation after `Relate --mode All` (default is True).
+        popsize_iters (int, optional): Number of `EstimatePopulationSize` / `ReEstimateBranchLengths` iterations when `estimate_pop_size=True` (default is 5).
 
     Returns:
         PGTreeSequence: An object encapsulating the inferred tree sequence, containing the parsed tskit trees and their corresponding genomic intervals (spans).
@@ -558,7 +564,54 @@ def relate(X, sites, n_samples, mu, r, L, N = None, diploid = False, verbose = F
     
     os.system(cmd_)
 
-    anc_file = os.path.join(odir, '{}.anc'.format(ofile))
+    cur_prefix = os.path.join(odir, ofile)
+
+    if estimate_pop_size and popsize_iters > 0 and os.path.exists(f"{cur_prefix}.anc"):
+        stdout_dest = None if verbose else subprocess.DEVNULL
+        stderr_dest = None if verbose else subprocess.DEVNULL
+        for it in range(int(popsize_iters)):
+            popsize_prefix = os.path.join(odir, f"{ofile}_popsize_{it}")
+            next_prefix = os.path.join(odir, f"{ofile}_reest_{it}")
+
+            est_cmd = [
+                RELATE_COAL_PATH,
+                "--mode", "EstimatePopulationSize",
+                "-i", cur_prefix,
+                "-o", popsize_prefix,
+                "--years_per_gen", "1",
+            ]
+            if verbose:
+                print(" ".join(est_cmd))
+            est_res = subprocess.run(est_cmd, stdout=stdout_dest, stderr=stderr_dest)
+            coal_file = f"{popsize_prefix}.coal"
+            if est_res.returncode != 0 or not os.path.exists(coal_file):
+                logging.warning(
+                    f"RelateCoalescentRate EstimatePopulationSize failed at iter {it}; "
+                    f"falling back to {cur_prefix}.anc"
+                )
+                break
+
+            reest_cmd = [
+                RELATE_COAL_PATH,
+                "--mode", "ReEstimateBranchLengths",
+                "-i", cur_prefix,
+                "-o", next_prefix,
+                "-m", str(mu),
+                "--coal", coal_file,
+            ]
+            if verbose:
+                print(" ".join(reest_cmd))
+            reest_res = subprocess.run(reest_cmd, stdout=stdout_dest, stderr=stderr_dest)
+            if reest_res.returncode != 0 or not os.path.exists(f"{next_prefix}.anc"):
+                logging.warning(
+                    f"RelateCoalescentRate ReEstimateBranchLengths failed at iter {it}; "
+                    f"falling back to {cur_prefix}.anc"
+                )
+                break
+
+            cur_prefix = next_prefix
+
+    anc_file = f"{cur_prefix}.anc"
     
     trees, snps = read_anc_to_tskit_trees(anc_file, X.shape[1])
     
