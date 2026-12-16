@@ -208,7 +208,9 @@ def singer(
                 yield PGTreeSequence.from_tskit(ts, positions=positions)
 
         except subprocess.CalledProcessError as e:
-            error_output = e.stderr.decode("utf-8").strip() if e.stderr else str(e)
-            logging.error(f"Singer or converter failed. Error: {error_output}")
+            stderr_txt = e.stderr.decode("utf-8", errors="replace").strip() if e.stderr else ""
+            stdout_txt = e.stdout.decode("utf-8", errors="replace").strip() if e.stdout else ""
+            details = "\n".join(part for part in [stderr_txt, stdout_txt] if part) or str(e)
+            logging.error(f"Singer or converter failed (rc={e.returncode}). Output:\n{details}")
             return
 
