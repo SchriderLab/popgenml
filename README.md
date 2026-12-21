@@ -58,7 +58,44 @@ chmod +x setup.sh
 
 ### Docker
 
-A [Dockerfile](Dockerfile) and [docker-compose.yml](docker-compose.yml) are provided to build a self-contained environment with Python 3.10, PyTorch, PyTorch Geometric, the Rust `pgml` extension, `popgenml`, and all external binaries (`SLiM`, `Relate`, `SINGER`, and `discoal`).
+Prebuilt images with Python 3.10, PyTorch, PyTorch Geometric, the Rust `pgml` extension, `popgenml`, and all external binaries (`SLiM`, `Relate`, `SINGER`, and `discoal`) are hosted on GitHub Container Registry:
+
+* **GPU (CUDA 12.4):** `ghcr.io/schriderlab/popgenml:latest`
+* **CPU-only:** `ghcr.io/schriderlab/popgenml:cpu`
+
+#### Pull and Run Prebuilt Images
+
+```bash
+# GPU image (requires NVIDIA Container Toolkit on the host)
+docker pull ghcr.io/schriderlab/popgenml:latest
+docker run --rm -it --gpus all -v "$(pwd):/workspace/work" -w /workspace/work \
+  ghcr.io/schriderlab/popgenml:latest
+
+# CPU-only image
+docker pull ghcr.io/schriderlab/popgenml:cpu
+docker run --rm -it -v "$(pwd):/workspace/work" -w /workspace/work \
+  ghcr.io/schriderlab/popgenml:cpu
+```
+
+Verify the environment inside the container:
+
+```bash
+python -c "import torch, popgenml; from popgenml import pgml; print('torch:', torch.__version__, 'cuda:', torch.cuda.is_available())"
+which slim Relate singer_master discoal
+```
+
+To launch JupyterLab (`http://localhost:8888`) using the prebuilt image:
+
+```bash
+docker run --rm -it --gpus all -p 8888:8888 \
+  -v "$(pwd):/workspace/work" -w /workspace/work \
+  ghcr.io/schriderlab/popgenml:latest \
+  jupyter lab --ip=0.0.0.0 --port=8888 --no-browser --allow-root --NotebookApp.token=''
+```
+
+#### Build Locally
+
+A [Dockerfile](Dockerfile) and [docker-compose.yml](docker-compose.yml) are also provided if you want to build the image from source:
 
 ```bash
 # Build GPU image (default: CUDA 12.4)
@@ -69,10 +106,7 @@ docker build -t popgenml:cpu \
   --build-arg BASE_IMAGE=ubuntu:22.04 \
   --build-arg TORCH_CUDA=cpu .
 
-# Run an interactive shell with GPU access
-docker run --rm -it --gpus all -v "$(pwd):/workspace/popgenml" popgenml:latest
-
-# Or launch JupyterLab (http://localhost:8888) for the tutorials
+# Launch JupyterLab via docker compose
 docker compose up jupyter
 ```
 
